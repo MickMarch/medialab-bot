@@ -53,14 +53,17 @@ src/medialab_bot/
 ├── constants.py   Discord limits and other named values
 ├── format.py      presentation helpers (sizes, ETA, progress bar)
 ├── startup.py     bounded retry with backoff around the Discord login
+├── delivery.py    sends one private message and classifies the result: sent, refused, try again
 ├── media.py       TMDB media type -> contracts MediaType
 ├── client/        OrchestratorClient as mixins: _base (GET/POST/parse), _tmdb,
 │                  _torrents (search + download), _status (health/transfers/storage), _jobs,
-│                  _discover (discover, genres, watchlist, follow), _settings (suite settings)
+│                  _discover (discover, genres, watchlist, follow), _settings (suite settings),
+│                  _notices (media-ready messages and who gets them)
 ├── schemas/       tmdb, torrents, transfers, jobs, system, downloads, actions, deletion, errors
 ├── cogs/          search (/search), status (/transfers, /storage, /stop-seeding), jobs (/jobs),
 │                delete (/delete), discover (/popular, /watchlist),
-│                settings (/settings show|set|reset; service and key autocompleted)
+│                settings (/settings show|set|reset; service and key autocompleted),
+│                notifications (/notifications on|off and the loop that delivers waiting messages)
 ├── views/         tmdb (TmdbSelectMenu), scope (season/episode pickers),
 │                  torrent (TorrentSelectMenu + run_torrent_search), jobs (JobRetryView: retry or
 │                  dismiss a flagged job),
