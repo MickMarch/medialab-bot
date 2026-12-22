@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-22
+
 ### Added
 
 - `/notifications on` and `/notifications off`: a private message when new media is ready. Every message is reported to the gateway as sent, refused or to be tried again, so a disconnect or outage loses none (MickMarch/medialab#206).
