@@ -9,6 +9,7 @@ from medialab_bot.client import OrchestratorClient
 from medialab_bot.cogs.delete import DeleteCog
 from medialab_bot.cogs.discover import DiscoverCog
 from medialab_bot.cogs.jobs import JobsCog
+from medialab_bot.cogs.notifications import NotificationsCog
 from medialab_bot.cogs.search import SearchCog
 from medialab_bot.cogs.settings import SettingsCog
 from medialab_bot.cogs.status import StatusCog
@@ -57,6 +58,7 @@ async def _run(config: AppConfig) -> None:
                 await self.add_cog(DeleteCog(client))
                 await self.add_cog(DiscoverCog(client, config))
                 await self.add_cog(SettingsCog(client))
+                await self.add_cog(NotificationsCog(self, client, config.notice_poll_seconds))
                 self.tree.copy_global_to(guild=guild)
                 synced = await self.tree.sync(guild=guild)
                 logger.info(
@@ -89,4 +91,6 @@ async def _run(config: AppConfig) -> None:
 def main() -> None:
     config = AppConfig()
     logging.basicConfig(level=config.log_level.upper())
+    # At DEBUG this logger prints every message body.
+    logging.getLogger("discord.http").setLevel(logging.INFO)
     asyncio.run(_run(config))

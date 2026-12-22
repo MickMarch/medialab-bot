@@ -12,6 +12,8 @@ from medialab_contracts import (
     FollowStartMode,
     GenresResponse,
     MediaType,
+    NoticeOutcome,
+    NoticeResult,
     WatchlistAddRequest,
     WatchlistItem,
     WatchlistKind,
@@ -635,3 +637,42 @@ async def test_report_credential_posts_the_state_and_expects_no_content(client):
 async def test_report_credential_is_false_on_any_other_status(client):
     client._http.post = AsyncMock(return_value=httpx.Response(422))
     assert await client.report_credential(CREDENTIAL_DISCORD_TOKEN, CredentialState()) is False
+
+
+async def test_pending_notices(client):
+    notice = {"id": 1, "recipient_id": "42", "content": "x", "nonce": "n"}
+    client._http.get = AsyncMock(return_value=httpx.Response(200, json={"notices": [notice]}))
+    pending = await client.get_pending_notices()
+    assert client._http.get.await_args.args[0].endswith("/notices/pending")
+    assert [n.recipient_id for n in pending.notices] == ["42"]
+
+
+async def test_notice_results_are_posted(client):
+    client._http.post = AsyncMock(return_value=httpx.Response(204))
+    result = NoticeResult(id=1, outcome=NoticeOutcome.RETRY, error="offline")
+    assert await client.report_notice_results([result]) is True
+    assert client._http.post.await_args.args[0].endswith("/notices/results")
+    assert client._http.post.await_args.kwargs["json"]["results"][0]["outcome"] == "retry"
+
+
+async def test_notices_on_and_off(client):
+    client._http.put = AsyncMock(return_value=httpx.Response(204))
+    client._http.delete = AsyncMock(return_value=httpx.Response(204))
+    assert await client.turn_notices_on(42) is True
+    assert await client.turn_notices_off(42) is True
+    assert client._http.put.await_args.args[0].endswith("/notices/recipients/42")
+    assert client._http.delete.await_args.args[0].endswith("/notices/recipients/42")
+
+
+@pytest.mark.parametrize("failure", [httpx.ConnectError("down"), httpx.ReadTimeout("slow")])
+async def test_notices_on_is_false_when_the_gateway_is_away(client, failure):
+    client._http.put = AsyncMock(side_effect=failure)
+    assert await client.turn_notices_on(42) is False
+
+
+async def test_an_unreadable_notice_is_logged_without_its_content(client, caplog):
+    body = {"notices": [{"id": "x", "recipient_id": "42", "content": "Secret Title"}]}
+    client._http.get = AsyncMock(return_value=httpx.Response(200, json=body))
+    assert await client.get_pending_notices() is None
+    assert "PendingNoticesResponse" in caplog.text
+    assert "Secret Title" not in caplog.text

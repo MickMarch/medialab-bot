@@ -167,13 +167,33 @@ class _BaseClient:
             return False
         return True
 
+    async def _put_no_content(self, path: str, timeout: float | None = None) -> bool:
+        """PUT without a body that expects 204; True on success."""
+        try:
+            response = await self._http.put(path, timeout=timeout)
+        except httpx.TimeoutException:
+            logger.warning("PUT %s timed out", path)
+            return False
+        except (httpx.ConnectError, httpx.HTTPError):
+            logger.warning("PUT %s failed with network error", path)
+            return False
+        if response.status_code != httpx.codes.NO_CONTENT:
+            logger.warning("PUT %s returned %d", path, response.status_code)
+            return False
+        return True
+
     @staticmethod
     def _parse(model: type[ModelT], data: dict | None) -> ModelT | None:
         if data is None:
             return None
         try:
             return model.model_validate(data)
-        except (ValidationError, TypeError) as exc:
+        except ValidationError as exc:
+            # Without the input: it can hold the title of someone's download.
+            problems = exc.errors(include_input=False, include_url=False, include_context=False)
+            logger.error("Failed to parse %s: %s", model.__name__, problems)
+            return None
+        except TypeError as exc:
             logger.error("Failed to parse %s: %s", model.__name__, exc)
             return None
 
