@@ -128,6 +128,18 @@ async def test_a_report_the_gateway_missed_is_repeated_before_sending_more(cog, 
     mock_client.report_notice_results.assert_not_awaited()
 
 
+async def test_a_report_that_is_never_accepted_does_not_hold_up_new_messages(
+    cog, mock_client, user
+):
+    mock_client.report_notice_results.return_value = False
+    _waiting(mock_client, _notice(1))
+    await cog.deliver_waiting()
+    _waiting(mock_client, _notice(1), _notice(2))
+    await cog.deliver_waiting()
+    assert [call.args[0] for call in user.send.await_args_list] == ["message 1", "message 2"]
+    assert _reported(mock_client) == [(1, NoticeOutcome.SENT), (2, NoticeOutcome.SENT)]
+
+
 async def test_gateway_down_sends_nothing(cog, mock_client, user):
     mock_client.get_pending_notices.return_value = None
     await cog.deliver_waiting()

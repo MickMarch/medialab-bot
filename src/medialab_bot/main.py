@@ -91,4 +91,6 @@ async def _run(config: AppConfig) -> None:
 def main() -> None:
     config = AppConfig()
     logging.basicConfig(level=config.log_level.upper())
+    # At DEBUG this logger prints every message body.
+    logging.getLogger("discord.http").setLevel(logging.INFO)
     asyncio.run(_run(config))

@@ -36,9 +36,9 @@ class NotificationsCog(commands.Cog):
     def __init__(self, bot: commands.Bot, client: OrchestratorClient, poll_seconds: float) -> None:
         self._bot = bot
         self._client = client
-        # Kept until the gateway has them, so a message Discord accepted is
-        # not sent again only because the gateway was away.
-        self._unreported: list[NoticeResult] = []
+        # By message id, kept until the gateway has them, so a message Discord
+        # accepted is not sent again only because the gateway was away.
+        self._unreported: dict[int, NoticeResult] = {}
         self._poll.change_interval(seconds=poll_seconds)
 
     async def cog_load(self) -> None:
@@ -60,21 +60,20 @@ class NotificationsCog(commands.Cog):
         await self._bot.wait_until_ready()
 
     async def deliver_waiting(self) -> None:
-        if not await self._report():
-            return
+        await self._report()
         pending = await self._client.get_pending_notices()
         if pending is None:
             return
         for notice in pending.notices:
-            self._unreported.append(await deliver(self._bot, notice))
+            # A report the gateway refuses must not hold up new messages.
+            if notice.id not in self._unreported:
+                self._unreported[notice.id] = await deliver(self._bot, notice)
         await self._report()
 
-    async def _report(self) -> bool:
-        """Hand over what is unreported; False when the gateway did not take it."""
-        if self._unreported and not await self._client.report_notice_results(self._unreported):
-            return False
-        self._unreported = []
-        return True
+    async def _report(self) -> None:
+        results = list(self._unreported.values())
+        if results and await self._client.report_notice_results(results):
+            self._unreported = {}
 
     @notifications.command(name="on", description="Message me when new media is ready")
     async def on(self, interaction: discord.Interaction) -> None:

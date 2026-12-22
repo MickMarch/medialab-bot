@@ -668,3 +668,11 @@ async def test_notices_on_and_off(client):
 async def test_notices_on_is_false_when_the_gateway_is_away(client, failure):
     client._http.put = AsyncMock(side_effect=failure)
     assert await client.turn_notices_on(42) is False
+
+
+async def test_an_unreadable_notice_is_logged_without_its_content(client, caplog):
+    body = {"notices": [{"id": "x", "recipient_id": "42", "content": "Secret Title"}]}
+    client._http.get = AsyncMock(return_value=httpx.Response(200, json=body))
+    assert await client.get_pending_notices() is None
+    assert "PendingNoticesResponse" in caplog.text
+    assert "Secret Title" not in caplog.text

@@ -188,7 +188,12 @@ class _BaseClient:
             return None
         try:
             return model.model_validate(data)
-        except (ValidationError, TypeError) as exc:
+        except ValidationError as exc:
+            # Without the input: it can hold the title of someone's download.
+            problems = exc.errors(include_input=False, include_url=False, include_context=False)
+            logger.error("Failed to parse %s: %s", model.__name__, problems)
+            return None
+        except TypeError as exc:
             logger.error("Failed to parse %s: %s", model.__name__, exc)
             return None
 
