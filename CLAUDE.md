@@ -10,7 +10,7 @@ disagrees. This file holds only what is specific to this code.
 uv sync --dev
 uv run medialab-bot
 uv run pytest
-uv run pytest tests/actions/test_search.py::test_torrent_select_options_sorted_descending_by_seeders
+uv run pytest tests/chat -k watchlist
 ```
 
 ## Config
@@ -22,7 +22,7 @@ defaults. The bot has exactly one downstream: `ORCHESTRATOR_URL` +
 ## Architecture
 
 Thin UI layer over the medialab-orchestrator gateway. No business logic, no
-server-side session: multi-step state lives in Discord message components.
+server-side session: multi-step state lives in Discord message components and 30 minutes of memory.
 What people can write and press, and the gateway routes used: [README](README.md).
 
 **Access:** no commands are registered, ever: Discord lists them to everyone who
@@ -31,16 +31,19 @@ and every button press through `PrivateView.interaction_check`, so every view
 must extend `PrivateView` (a test enforces it). A brush-off must not hint at what
 the bot is for, that some people have access, or that anyone runs it.
 
-**Download flow (the only one):**
-1. A typed title -> `GET /search/tmdb`, embed + Select. Each option
-   carries `tmdb_id` + media type.
-2. Pick a title. Movie -> `GET /search/torrents` directly. Show -> fetch the
-   season list (`GET /search/tmdb/show/{id}`), present the scope picker
-   (whole series / season / episode), pass `season`/`episode` into the
-   torrent search.
-3. Pick a torrent -> `POST /download` with `{source_url, media_type, tmdb_id}`.
-   The gateway requires all three and does no title guessing. The returned
-   job id is shown so the user can find it under Jobs.
+**A message, step by step:** `Conversation` asks the `Door`, `phrases.understand`
+turns the text into a `Request` (pure, no I/O), `Commands.run` calls one action
+with a `Reply`. A `Reply` is where answers go: the same action answers a message,
+a menu button and a pick from a list.
+
+**Writing is safe, always:** text may only look, or do what is easy to undo.
+Anything else shows a button. When an open list is answered by text ("the second
+one"), an `Option` with `by_text` asks first. `tests/chat/test_safety.py` writes
+every phrase and fails when one reaches a changing gateway call; a new gateway call
+has to be added to one of its two lists.
+
+**Memory:** `Memory` keeps the last list and title of each person for 30 minutes.
+It is the only state between messages, and losing it must cost nothing.
 
 TMDB says `movie`/`tv`; the suite says `movie`/`show`. `media.from_tmdb_media_type`
 maps at that boundary.
@@ -58,43 +61,45 @@ src/medialab_bot/
 ├── bot.py         MedialabBot: the wiring, and the removal of registered commands
 ├── door.py        Door: who the bot talks to; the gateway's list, or the last one it gave
 ├── brush_off.py   the rude lines, no repeats, one per person per cooldown
-├── conversation.py what to do with a message: title search, menu, brush-off
+├── conversation.py what to do with a message: brush-off, title or command
+├── phrases.py     the phrase table and understand(text) -> Request; pure
+├── commands.py    Request -> action; help and "did not get that"
+├── memory.py      per person, the last list and title for 30 minutes
+├── matching.py    finds the title a text means in a list; pure
+├── titles.py      Title: one shape for a title from TMDB, watchlist, job or library
+├── small_talk.py  the talk lines, no repeats
+├── tally.py       messages per kind and day, for the log; never their text
 ├── config.py      AppConfig (pydantic-settings)
 ├── constants.py   Discord limits and other named values
 ├── format.py      presentation helpers (sizes, ETA, progress bar)
 ├── startup.py     bounded retry with backoff around the Discord login
 ├── delivery.py    sends one private message and classifies the result: sent, refused, try again
 ├── media.py       TMDB media type -> contracts MediaType
-├── client/        OrchestratorClient as mixins: _base (GET/POST/parse), _tmdb,
-│                  _torrents (search + download), _status (health/transfers/storage), _jobs,
-│                  _discover (discover, genres, watchlist, follow), _people (who may use the bot),
-│                  _notices (media-ready messages and who gets them)
-├── schemas/       tmdb, torrents, transfers, jobs, system, downloads, actions, deletion, errors
-├── actions/       search, status (downloads, storage, stop seeding), jobs, delete,
-│                  discover (popular, watchlist), messages (on, off); `Actions` holds them all
+├── client/        OrchestratorClient as mixins: _base (verbs and parsing; `*_or_error` returns
+│                  the gateway's refusal), _tmdb, _titles (detail, videos, people), _discover,
+│                  _torrents (search, download, best, redo), _watchlist (follow, episodes,
+│                  seasons), _library, _jobs, _status, _settings, _people, _notices
+├── schemas/       tmdb, torrents, transfers, jobs, system, downloads, actions, watchlist, errors
+├── actions/       part (the base: client, config, NO_ANSWER_MESSAGE), titles (search and card),
+│                  people, downloads (best, versions, submit), discover, watchlist, episodes,
+│                  jobs, library, status (downloads, storage, seeding, messages, website);
+│                  `Actions` holds them all
 ├── cogs/          notifications (the loop that delivers waiting messages and refreshes the list)
-├── views/         base (PrivateView), menu, tmdb (TmdbSelectMenu), scope (season/episode pickers),
-│                  torrent (TorrentSelectMenu + run_torrent_search), jobs (JobRetryView: retry or
-│                  dismiss a flagged job),
-│                  delete (DeleteSelectView -> DeleteConfirmView),
-│                  discover (TitlePickView -> TitleActionView)
+├── views/         base (PrivateView, Reply, Option, ActButton, PickView), menu,
+│                  follow (the Auto-download form)
 └── embeds.py      embed builders
 
 tests/
-├── conftest.py    mock client + mock interactions
-├── helpers.py
-├── actions/       one file per action, and the pickers (test_scope)
-├── test_door.py test_brush_off.py test_conversation.py test_bot.py
-├── test_client.py test_schemas.py test_embeds.py test_media.py
-└── cogs/          test_notifications
+├── chat/          gateway (a stand-in with a small library), person (writes, presses, picks and
+│                  checks Discord's limits), test_conversations, test_safety
+├── test_phrases.py what each message must mean, and titles that contain command words
+└── ...            one file per module; cogs/ for the delivery loop
 ```
 
 ## Testing patterns
 
-- Mock `OrchestratorClient` (the class) in action tests, never `httpx`. Only
-  `test_client.py` mocks `httpx.AsyncClient`.
-- Test Discord interactions by constructing `discord.Interaction` mocks
-  (`tests/conftest.py`).
+- Test an action through the `mick` fixture: write, press, pick, then look at what is
+  shown and which gateway call was made. Never mock `httpx` outside `test_client.py`.
 - The torrent search pattern is `Title YYYY`, never `Title (YYYY)`;
   parentheses appear only in display strings. Keep that when touching
-  `run_torrent_search`.
+  `actions/downloads.py`.

@@ -1,139 +1,105 @@
-"""The menu, and the small questions behind some of its buttons."""
+"""The menu. Its buttons keep working after a restart, so their ids are fixed."""
 
-from collections.abc import Callable, Coroutine, Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
+from functools import partial
+from typing import TYPE_CHECKING
 
-import discord
 from medialab_contracts import MediaType
 
-from medialab_bot.views.base import PrivateView
+from medialab_bot.views.base import (
+    VIEW_TIMEOUT_SECONDS,
+    Act,
+    ActButton,
+    ActView,
+    PrivateView,
+    Reply,
+)
 
 if TYPE_CHECKING:
     from medialab_bot.actions import Actions
 
-type Press = Callable[[discord.Interaction], Coroutine[Any, Any, None]]
-type Choice = tuple[str, Press]
+type Choice = tuple[str, Act]
 
-MENU_TEXT = "Write a title to search for it, or pick one:"
+MENU_TEXT = "Write what you want, or pick one. `help` shows what you can write."
 OPEN_MENU_LABEL = "Menu"
 _ID_PREFIX = "menu:"
 _OPEN_MENU_ID = f"{_ID_PREFIX}open"
 _BUTTONS_PER_ROW = 4
-
 _WHICH_TYPE = "Movies or shows?"
-_WHICH_JOBS = "Which jobs?"
-_MESSAGES_QUESTION = "Get a message here when new media is ready?"
 
 
-class _PressButton(discord.ui.Button):
-    def __init__(self, press: Press, **options: Any) -> None:
-        super().__init__(**options)
-        self._press = press
+def _ask(question: str, choices: Sequence[Choice]) -> Act:
+    async def act(reply: Reply) -> None:
+        await reply.say(question, view=ActView(*(ActButton(*choice) for choice in choices)))
 
-    async def callback(self, interaction: discord.Interaction) -> None:
-        await self._press(interaction)
-
-
-class ChoiceView(PrivateView):
-    """One button per answer."""
-
-    def __init__(self, choices: Sequence[Choice]) -> None:
-        super().__init__()
-        for label, press in choices:
-            self.add_item(_PressButton(press, label=label))
-
-
-def _ask(question: str, choices: Sequence[Choice]) -> Press:
-    async def press(interaction: discord.Interaction) -> None:
-        await interaction.response.send_message(question, view=ChoiceView(choices))
-
-    return press
+    return act
 
 
 def _menu_choices(actions: "Actions") -> list[Choice]:
-    discover, jobs = actions.discover, actions.jobs
-
-    def popular(media_type: MediaType) -> Press:
-        return lambda interaction: discover.popular(interaction, media_type)
-
-    def watchlist(media_type: MediaType | None) -> Press:
-        return lambda interaction: discover.watchlist(interaction, media_type)
-
-    def list_jobs(status: str | None) -> Press:
-        return lambda interaction: jobs.jobs(interaction, status)
-
+    jobs, library, watchlist = actions.jobs, actions.library, actions.watchlist
+    types: list[tuple[str, MediaType | None]] = [
+        ("Movies", MediaType.MOVIE),
+        ("Shows", MediaType.SHOW),
+        ("Both", None),
+    ]
+    of_a_type = {
+        "library": [(label, partial(library.show_all, media_type=kind)) for label, kind in types],
+        "watchlist": [
+            (label, partial(watchlist.show_all, media_type=kind)) for label, kind in types
+        ],
+    }
     return [
-        (
-            "Popular",
-            _ask(
-                _WHICH_TYPE,
-                [("Movies", popular(MediaType.MOVIE)), ("Shows", popular(MediaType.SHOW))],
-            ),
-        ),
-        (
-            "Watchlist",
-            _ask(
-                _WHICH_TYPE,
-                [
-                    ("Movies", watchlist(MediaType.MOVIE)),
-                    ("Shows", watchlist(MediaType.SHOW)),
-                    ("Both", watchlist(None)),
-                ],
-            ),
-        ),
+        ("Popular", actions.discover.ask_type),
+        ("Watchlist", _ask(_WHICH_TYPE, of_a_type["watchlist"])),
+        ("Library", _ask(_WHICH_TYPE, of_a_type["library"])),
         ("Downloads", actions.status.transfers),
         (
             "Jobs",
             _ask(
-                _WHICH_JOBS,
+                "Which jobs?",
                 [
-                    ("Latest", list_jobs(None)),
-                    ("Downloading", list_jobs("DOWNLOADING")),
-                    ("Need attention", list_jobs("NEEDS_ATTENTION")),
-                    ("Failed", list_jobs("FAILED")),
-                    ("Done", list_jobs("DONE")),
+                    ("Latest", jobs.show_all),
+                    ("Downloading", lambda reply: jobs.show_all(reply, "DOWNLOADING")),
+                    ("Need attention", lambda reply: jobs.show_all(reply, "NEEDS_ATTENTION")),
+                    ("Failed", lambda reply: jobs.show_all(reply, "FAILED")),
+                    ("Done", lambda reply: jobs.show_all(reply, "DONE")),
                 ],
             ),
         ),
         ("Storage", actions.status.storage),
         ("Stop seeding", actions.status.stop_seeding),
-        ("Delete", actions.delete.delete),
         (
-            "Messages on/off",
-            _ask(
-                _MESSAGES_QUESTION,
-                [
-                    ("On", actions.messages.turn_on),
-                    ("Off", actions.messages.turn_off),
-                ],
-            ),
+            "Delete",
+            _ask(f"Pick what to delete from the library. {_WHICH_TYPE}", of_a_type["library"]),
         ),
+        ("Messages on/off", actions.status.ask_messages),
+        ("Website", actions.status.website),
     ]
 
 
 class MenuView(PrivateView):
-    """Never expires, and works after a restart: its buttons have fixed ids."""
+    """Works for good: its buttons have fixed ids, which the one registered at
+    startup, without a timeout, answers. A sent one is forgotten after a while."""
 
-    def __init__(self, actions: "Actions") -> None:
-        super().__init__(timeout=None)
-        for position, (label, press) in enumerate(_menu_choices(actions)):
+    def __init__(self, actions: "Actions", *, timeout: float | None = VIEW_TIMEOUT_SECONDS) -> None:
+        super().__init__(timeout=timeout)
+        for position, (label, act) in enumerate(_menu_choices(actions)):
             self.add_item(
-                _PressButton(
-                    press,
-                    label=label,
+                ActButton(
+                    label,
+                    act,
                     custom_id=f"{_ID_PREFIX}{label.casefold()}",
                     row=position // _BUTTONS_PER_ROW,
                 )
             )
 
 
-class OpenMenuButton(discord.ui.Button):
+class OpenMenuButton(ActButton):
     def __init__(self, actions: "Actions") -> None:
-        super().__init__(label=OPEN_MENU_LABEL, custom_id=_OPEN_MENU_ID)
-        self._actions = actions
+        async def open_menu(reply: Reply) -> None:
+            await reply.say(MENU_TEXT, view=MenuView(actions))
 
-    async def callback(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_message(MENU_TEXT, view=MenuView(self._actions))
+        super().__init__(OPEN_MENU_LABEL, open_menu, custom_id=_OPEN_MENU_ID)
 
 
 class OpenMenuView(PrivateView):

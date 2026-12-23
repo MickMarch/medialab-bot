@@ -1,4 +1,10 @@
-from medialab_contracts import API_PREFIX, ExistingCopy, MediaType
+from medialab_contracts import (
+    API_PREFIX,
+    BestDownloadRequest,
+    BestDownloadResult,
+    ExistingCopy,
+    MediaType,
+)
 
 from medialab_bot.client._base import _BaseClient
 from medialab_bot.schemas.downloads import DownloadResponse
@@ -6,6 +12,8 @@ from medialab_bot.schemas.errors import GatewayError
 from medialab_bot.schemas.torrents import TorrentSearchResponse
 
 _DOWNLOAD_ACCEPTED = 202
+# The gateway searches, and searches again for a lower resolution.
+_BEST_TIMEOUT_SECONDS = 180.0
 
 
 class _TorrentsMixin(_BaseClient):
@@ -46,17 +54,8 @@ class _TorrentsMixin(_BaseClient):
         # .torrent URL. The gateway resolves placement and fans out; it requires
         # media_type + tmdb_id (no title guessing). The scope the search ran with
         # is recorded on the job; a whole-series or movie job sends neither key.
-        body: dict[str, str | int] = {
-            "source_url": source_url,
-            "media_type": media_type.value,
-            "tmdb_id": tmdb_id,
-            "release_name": release_name,
-            "existing": existing.value,
-        }
-        if season is not None:
-            body["season"] = season
-        if episode is not None:
-            body["episode"] = episode
+        body = _download_body(source_url, media_type, tmdb_id, release_name, season, episode)
+        body["existing"] = existing.value
         data = await self._post_or_error(
             f"{API_PREFIX}/download",
             json=body,
@@ -65,3 +64,58 @@ class _TorrentsMixin(_BaseClient):
         if isinstance(data, GatewayError):
             return data
         return self._parse(DownloadResponse, data)
+
+    async def download_best(
+        self, request: BestDownloadRequest
+    ) -> BestDownloadResult | GatewayError | None:
+        """The gateway picks and starts it, or offers a lower resolution."""
+        data = await self._post_or_error(
+            f"{API_PREFIX}/download/best",
+            json=request.model_dump(mode="json"),
+            timeout=_BEST_TIMEOUT_SECONDS,
+        )
+        if isinstance(data, GatewayError):
+            return data
+        return self._parse(BestDownloadResult, data)
+
+    async def redo(
+        self,
+        job_id: str,
+        source_url: str,
+        media_type: MediaType,
+        tmdb_id: int,
+        release_name: str,
+        *,
+        season: int | None = None,
+        episode: int | None = None,
+    ) -> DownloadResponse | GatewayError | None:
+        """Deletes what the job downloaded and starts the replacement, as one action."""
+        data = await self._post_or_error(
+            f"{API_PREFIX}/jobs/{job_id}/redo",
+            json=_download_body(source_url, media_type, tmdb_id, release_name, season, episode),
+            expected_status=_DOWNLOAD_ACCEPTED,
+        )
+        if isinstance(data, GatewayError):
+            return data
+        return self._parse(DownloadResponse, data)
+
+
+def _download_body(
+    source_url: str,
+    media_type: MediaType,
+    tmdb_id: int,
+    release_name: str,
+    season: int | None,
+    episode: int | None,
+) -> dict[str, str | int]:
+    body: dict[str, str | int] = {
+        "source_url": source_url,
+        "media_type": media_type.value,
+        "tmdb_id": tmdb_id,
+        "release_name": release_name,
+    }
+    if season is not None:
+        body["season"] = season
+    if episode is not None:
+        body["episode"] = episode
+    return body

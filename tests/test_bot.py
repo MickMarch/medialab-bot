@@ -1,24 +1,28 @@
 """The Discord client: nothing registered, a menu that survives a restart."""
 
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
 
 from medialab_bot.bot import MedialabBot
-from medialab_bot.views.menu import ChoiceView, MenuView
+from medialab_bot.views.base import ActButton
+from medialab_bot.views.menu import MenuView
 from tests.helpers import make_interaction
 
 GUILD_ID = 5
 BUTTONS = [
     "Popular",
     "Watchlist",
+    "Library",
     "Downloads",
     "Jobs",
     "Storage",
     "Stop seeding",
     "Delete",
     "Messages on/off",
+    "Website",
 ]
 
 
@@ -62,9 +66,14 @@ async def test_a_message_never_reaches_a_text_command(bot, mocker) -> None:
 
 
 async def test_the_menu_has_every_button(bot) -> None:
-    menu = MenuView(bot.actions)
+    menu = MenuView(bot.actions, timeout=None)
     assert [button.label for button in menu.children] == BUTTONS
     assert menu.is_persistent()
+
+
+async def test_a_sent_menu_is_not_kept_forever(bot) -> None:
+    """The one registered at startup answers its buttons afterwards."""
+    assert MenuView(bot.actions).timeout
 
 
 @pytest.mark.parametrize(
@@ -72,25 +81,54 @@ async def test_the_menu_has_every_button(bot) -> None:
     [
         ("Popular", ["Movies", "Shows"]),
         ("Watchlist", ["Movies", "Shows", "Both"]),
+        ("Library", ["Movies", "Shows", "Both"]),
         ("Jobs", ["Latest", "Downloading", "Need attention", "Failed", "Done"]),
         ("Messages on/off", ["On", "Off"]),
     ],
 )
-async def test_some_buttons_ask_first(bot, button, answers) -> None:
-    menu = MenuView(bot.actions)
-    pressed = next(item for item in menu.children if item.label == button)
-    interaction = make_interaction()
-    await pressed.callback(interaction)
-    view = interaction.response.send_message.await_args.kwargs["view"]
-    assert isinstance(view, ChoiceView)
-    assert [item.label for item in view.children] == answers
+async def test_some_buttons_ask_first(mick, button, answers) -> None:
+    await mick.write("menu")
+    assert (await mick.press(button)).buttons == answers
 
 
-async def test_an_answer_passes_its_filter_on(bot, mock_client) -> None:
-    mock_client.list_jobs = AsyncMock(return_value=None)
-    menu = MenuView(bot.actions)
-    interaction = make_interaction()
-    await menu.children[BUTTONS.index("Jobs")].callback(interaction)
-    view = interaction.response.send_message.await_args.kwargs["view"]
-    await view.children[2].callback(make_interaction())
+async def test_every_menu_button_answers(mock_client, mick) -> None:
+    menu = await mick.write("menu")
+    for label in BUTTONS:
+        await mick.press(label, on=menu)
+        assert mick.last is not menu, label
+
+
+async def test_an_answer_passes_its_filter_on(mock_client, mick) -> None:
+    await mick.write("menu")
+    await mick.press("Jobs")
+    await mick.press("Need attention")
     mock_client.list_jobs.assert_awaited_once_with(status="NEEDS_ATTENTION")
+
+
+async def test_the_menu_of_everyone_is_one_object(mock_client, mock_config) -> None:
+    """After a restart Discord hands every old menu to the same view, so one
+    person's running press must not swallow another's."""
+    started, gate = asyncio.Event(), asyncio.Event()
+
+    async def act(reply) -> None:
+        if reply.user_id == 1:
+            started.set()
+            await gate.wait()
+        done.append(reply.user_id)
+
+    done: list[int] = []
+    button = ActButton("x", act)
+
+    def pressed_by(user_id: int) -> MagicMock:
+        interaction = make_interaction()
+        interaction.user.id = user_id
+        return interaction
+
+    first = asyncio.create_task(button.callback(pressed_by(1)))
+    await started.wait()
+    await button.callback(pressed_by(2))
+    await button.callback(pressed_by(1))
+    assert done == [2]
+    gate.set()
+    await first
+    assert done == [2, 1]

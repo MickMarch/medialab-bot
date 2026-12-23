@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The bot understands plain phrases such as `download dune`, `what's downloading` and `pause the bear`, and remembers the last list and title for 30 minutes. Writing never starts, stops or deletes anything; a button does (MickMarch/medialab#210).
+- **Download** gets the best version by itself, beside **Choose** (MickMarch/medialab#210).
+- Any title can be added to Auto-download with its options, and one on the list can be paused, resumed, checked and changed (MickMarch/medialab#210).
+- Cast, a person's movies and shows, trailers, episodes with what is missing, **Redo** for a finished download (MickMarch/medialab#210).
+- **Library**: what is in Jellyfin, and deleting a movie, a season or a file (MickMarch/medialab#210).
+- **Website** and `link`: the address of the web UI at home (MickMarch/medialab#210).
+- A daily count in the log of commands, titles, small talk and messages not understood, without their text (MickMarch/medialab#210).
+
+### Changed
+
+- **Delete** works on the library instead of the job list, so it also finds files medialab did not download (MickMarch/medialab#210).
+
 ## [2.22.0] - 2026-12-23
 
 ### Added

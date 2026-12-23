@@ -1,0 +1,702 @@
+"""Conversations, one or more for each job of the design."""
+
+import logging
+from datetime import date
+
+import pytest
+from medialab_contracts import (
+    BestDownloadResult,
+    DownloadOffer,
+    ExistingCopy,
+    FollowRequest,
+    FollowStartMode,
+    MediaType,
+    MovieFollowRequest,
+    MovieFollowState,
+    MovieQuality,
+    MovieStage,
+    NumberingMode,
+    PeopleSearchResponse,
+    PersonHit,
+    SeasonFollowMode,
+    SeasonFollowState,
+    SubmissionState,
+    VideosResponse,
+    WatchlistKind,
+    WatchlistResponse,
+)
+
+from medialab_bot.actions.downloads import DOWNLOAD_FAILED_MESSAGE, VPN_NOT_BOUND_MESSAGE
+from medialab_bot.actions.part import NO_ANSWER_MESSAGE
+from medialab_bot.actions.titles import NO_TITLE_YET_MESSAGE
+from medialab_bot.commands import HELP_TEXT, MISSED_TEXT
+from medialab_bot.memory import REMEMBERED_SECONDS, Memory
+from medialab_bot.schemas.errors import GatewayError
+from medialab_bot.schemas.jobs import JobsResponse
+from medialab_bot.schemas.watchlist import FollowCheckResponse
+from medialab_bot.tally import Kind, Tally
+from medialab_bot.views.menu import MENU_TEXT
+from tests.chat.gateway import (
+    BEAR,
+    DUNE,
+    NOW,
+    changes,
+    episodes,
+    followed_movie,
+    followed_show,
+    job,
+    library_titles,
+    show,
+    torrent,
+    torrents,
+    web_address,
+)
+from tests.chat.person import Person
+
+
+def _refusal(code: str, detail: str = "The reason.") -> GatewayError:
+    return GatewayError(code=code, detail=detail, status_code=409)
+
+
+# --- finding ---
+
+
+async def test_a_title_shows_a_list_and_a_pick_its_card(mick) -> None:
+    listed = await mick.write("dune")
+    assert "Results for **dune**" in listed.text
+    assert listed.options == ["Dune (2021)", "Dune (1984)", "Dune: Part Two (2024)"]
+    card = await mick.pick("Dune (2021)")
+    assert "Dune (2021)" in card.text and "About Dune." in card.text
+    assert card.buttons == ["Download", "Choose", "Auto-download", "Cast", "Trailer"]
+
+
+async def test_a_show_card_has_episodes(mick) -> None:
+    await mick.write("the bear")
+    assert (await mick.write("the first one")).buttons[-1] == "Episodes"
+
+
+async def test_a_year_goes_straight_to_the_title(mick) -> None:
+    assert "Dune (1984)" in (await mick.write("dune 1984")).text
+
+
+async def test_a_title_that_reads_like_a_command_wins(mock_client, mick) -> None:
+    card = await mick.write("get out")
+    assert "About Get Out." in card.text
+    mock_client.search_tmdb.assert_awaited_with("get out")
+
+
+async def test_a_command_offers_to_search_for_it_instead(mick) -> None:
+    answer = await mick.write("popular")
+    assert answer.buttons == ["Movies", "Shows", 'Search "popular" instead']
+    assert MISSED_TEXT in (await mick.press('Search "popular" instead')).text
+
+
+async def test_nothing_found_says_so_with_examples_and_the_menu(mick) -> None:
+    answer = await mick.write("xyzzy")
+    assert answer.content == MISSED_TEXT
+    assert "Popular" in answer.buttons
+
+
+async def test_a_search_without_an_answer_is_told_apart(mock_client, mick) -> None:
+    mock_client.search_tmdb.side_effect = None
+    assert (await mick.write("dune")).content == NO_ANSWER_MESSAGE
+
+
+async def test_a_title_cannot_format_the_reply(mock_client, mick) -> None:
+    await mick.write("download **x**")
+    assert r"\*\*x\*\*" in mick.last.text
+
+
+async def test_cast_and_a_persons_titles(mock_client, mick) -> None:
+    cast = await mick.write("who is in dune 2021")
+    assert "Zendaya" in cast.text and "Chani" in cast.text
+    assert cast.options == ["Denis Villeneuve", "Zendaya"]
+    works = await mick.pick("Zendaya")
+    assert "Movies and shows with Zendaya" in works.text
+    assert works.options == ["Dune (2021)"]
+
+
+async def test_movies_with_someone(mock_client, mick) -> None:
+    assert "Movies with Zendaya" in (await mick.write("movies with zendaya")).text
+
+
+async def test_several_people_of_a_name(mock_client, mick) -> None:
+    people = [PersonHit(person_id=n, name=f"Chris {n}", known_for=["Heat"]) for n in (1, 2)]
+    mock_client.search_people.return_value = PeopleSearchResponse(
+        results=people, page=1, total_pages=1, total_results=2
+    )
+    assert (await mick.write("who is chris")).options == ["Chris 1", "Chris 2"]
+
+
+async def test_trailer(mock_client, mick) -> None:
+    assert "https://www.youtube.com/watch?v=abc" in (await mick.write("trailer for dune 2021")).text
+    mock_client.videos.return_value = VideosResponse(videos=[])
+    assert "no trailer" in (await mick.write("trailer for dune 2021")).text
+
+
+# --- downloading ---
+
+
+async def test_download_asks_which_then_shows_then_starts(mock_client, mick) -> None:
+    assert (await mick.write("download dune")).content == "Which one?"
+    asked = await mick.write("1")
+    assert "Download **Dune (2021)**" in asked.text
+    assert changes(mock_client) == []
+    done = await mick.press("Download")
+    assert "Download started" in done.text
+    request = mock_client.download_best.await_args.args[0]
+    assert (request.tmdb_id, request.year, request.existing) == (DUNE, 2021, ExistingCopy.ASK)
+    assert asked.buttons == [], "a second press must not start a second download"
+
+
+async def test_download_a_season(mock_client, mick) -> None:
+    asked = await mick.write("download the bear season 2")
+    assert "The Bear (2022), season 2" in asked.text
+    assert "One episode" in asked.buttons
+    await mick.press("Download")
+    request = mock_client.download_best.await_args.args[0]
+    assert (request.season, request.episode) == (2, None)
+
+
+async def test_download_a_show_asks_for_the_season(mock_client, mick) -> None:
+    asked = await mick.write("download the bear")
+    assert asked.options == ["Season 1", "Season 2"]
+    assert "season 2" in (await mick.pick("Season 2")).text
+    episode = await mick.press("One episode")
+    assert episode.options == ["1. Beef", "2. Pasta"]
+    assert "season 2, episode 1" in (await mick.pick("Beef")).text
+    assert changes(mock_client) == []
+
+
+async def test_a_second_copy_is_asked_about(mock_client, mick) -> None:
+    mock_client.download_best.return_value = _refusal("COPY_IN_LIBRARY", "There is a copy.")
+    await mick.write("download dune 2021")
+    asked = await mick.press("Download")
+    assert asked.content == "There is a copy."
+    assert asked.buttons == ["Keep both", "Replace"]
+    mock_client.download_best.return_value = BestDownloadResult(resolution="1080p", job_id="j")
+    await mick.press("Replace")
+    assert mock_client.download_best.await_args.args[0].existing is ExistingCopy.REPLACE
+
+
+async def test_a_lower_resolution_is_offered_and_keeps_the_answer(mock_client, mick) -> None:
+    mock_client.download_best.return_value = BestDownloadResult(
+        resolution="1080p",
+        offer=DownloadOffer(
+            release_name="Dune.720p",
+            source_url="magnet:x",
+            resolution="720p",
+            size_bytes=1,
+            seeders=9,
+        ),
+    )
+    await mick.write("download dune 2021")
+    offered = await mick.press("Download")
+    assert "No 1080p found" in offered.text and "720p" in offered.text
+    assert mock_client.download.await_count == 0
+    await mick.press("Download 720p")
+    assert mock_client.download.await_args.args[0] == "magnet:x"
+
+
+@pytest.mark.parametrize(
+    ("result", "words"),
+    [
+        (BestDownloadResult(resolution="1080p", not_out_yet=True), "not out at home yet"),
+        (BestDownloadResult(resolution="1080p"), "no release was good enough"),
+        (_refusal("SOURCE_UNREACHABLE"), "The reason."),
+        (_refusal("OTHER"), DOWNLOAD_FAILED_MESSAGE),
+        (None, DOWNLOAD_FAILED_MESSAGE),
+    ],
+)
+async def test_what_became_of_a_download(mock_client, mick, result, words) -> None:
+    mock_client.download_best.return_value = result
+    await mick.write("download dune 2021")
+    assert words in (await mick.press("Download")).text
+
+
+async def test_an_unbound_vpn_is_named(mock_client, mick) -> None:
+    mock_client.download_best.return_value = None
+    mock_client.health.return_value.vpn_interface_bound = False
+    await mick.write("download dune 2021")
+    assert (await mick.press("Download")).content == VPN_NOT_BOUND_MESSAGE
+
+
+async def test_choose_a_version(mock_client, mick) -> None:
+    await mick.write("show me versions of dune 2021")
+    assert mick.last.options == ["4K - Dune.2021.2160p.WEB", "1080p - Dune.2021.1080p.WEB"]
+    await mick.pick("1080p")
+    call = mock_client.download.await_args
+    assert call.args[1:] == (MediaType.MOVIE, DUNE, "Dune.2021.1080p.WEB")
+
+
+async def test_naming_a_version_only_asks(mock_client, mick) -> None:
+    await mick.write("show me versions of dune 2021")
+    asked = await mick.write("the second one")
+    assert "Download **Dune.2021.1080p.WEB**?" in asked.text
+    assert changes(mock_client) == []
+    await mick.press("Download")
+    assert changes(mock_client) == ["download"]
+
+
+async def test_a_resolution_in_the_message(mock_client, mick) -> None:
+    await mick.write("download dune 2021 in 4k")
+    assert mick.last.options == ["4K - Dune.2021.2160p.WEB"]
+    await mick.write("download dune 2021 in 720p")
+    assert "Nothing in 720p" in mick.last.text
+    assert len(mick.last.options) == 2
+
+
+async def test_versions_of_other_titles_are_left_out(mock_client, mick) -> None:
+    other = torrent("Dune.World.1080p", title_match=False)
+    mock_client.search_torrents.return_value = torrents({"1080p": [other, torrent()]})
+    await mick.write("show me versions of dune 2021")
+    assert mick.last.options == ["1080p - Dune.2021.1080p.WEB"]
+    mock_client.search_torrents.return_value = torrents({"1080p": [other]})
+    await mick.write("show me versions of dune 2021")
+    assert "read the names" in mick.last.text
+
+
+async def test_the_written_name_is_searched_as_well(mock_client, mick) -> None:
+    await mick.write("show me versions of dune: part")
+    assert mock_client.search_torrents.await_args.kwargs["alt_query"] == "dune: part 2024"
+
+
+async def test_choosing_for_a_show_offers_the_whole_series(mock_client, mick) -> None:
+    await mick.write("the bear")
+    await mick.pick("The Bear (2022)")
+    await mick.press("Choose")
+    assert mick.last.options == ["Season 1", "Season 2", "Whole series"]
+    await mick.pick("Whole series")
+    assert mock_client.search_torrents.await_args.kwargs["season"] is None
+    await mick.write("season 2")
+    await mick.press("Choose")
+    assert mock_client.search_torrents.await_args.kwargs["season"] == 2
+
+
+# --- memory ---
+
+
+async def test_it_remembers_what_it_is_about(mock_client, mick) -> None:
+    await mick.write("the bear")
+    await mick.write("the first one")
+    assert "season 2" in (await mick.write("season 2")).text
+    assert "season 2, episode 1" in (await mick.write("episode 1")).text
+    assert "episode 1" in (await mick.write("download it")).text
+    assert "On Auto-download" in (await mick.write("follow it")).text
+
+
+async def test_it_forgets_after_half_an_hour(mock_client, mock_config) -> None:
+    now = [0.0]
+    mick = Person(mock_client, mock_config, memory=Memory(clock=lambda: now[0]))
+    await mick.write("dune 2021")
+    now[0] = REMEMBERED_SECONDS + 1
+    assert (await mick.write("download it")).content == NO_TITLE_YET_MESSAGE
+
+
+async def test_two_people_do_not_mix(mock_client, mock_config) -> None:
+    memory = Memory()
+    mick = Person(mock_client, mock_config, user_id=1, memory=memory)
+    leon = Person(mock_client, mock_config, user_id=2, memory=memory)
+    await mick.write("dune 2021")
+    await leon.write("the bear season 2")
+    assert "Dune (2021)" in (await mick.write("download it")).text
+    assert "The Bear" in (await leon.write("download it")).text
+
+
+async def test_a_number_past_the_list_is_a_title(mock_client, mick) -> None:
+    await mick.write("dune")
+    await mick.write("1917")
+    mock_client.search_tmdb.assert_awaited_with("1917")
+
+
+async def test_cancel_forgets(mick) -> None:
+    await mick.write("dune 2021")
+    await mick.write("cancel")
+    assert (await mick.write("download it")).content == NO_TITLE_YET_MESSAGE
+
+
+async def test_it_is_a_title_without_a_command(mock_client, mick) -> None:
+    await mick.write("dune 2021")
+    await mick.write("It")
+    mock_client.search_tmdb.assert_awaited_with("It")
+
+
+# --- popular ---
+
+
+async def test_popular_by_genre(mock_client, mick) -> None:
+    listed = await mick.write("popular horror movies")
+    assert "Popular movies: Horror" in listed.text
+    assert mock_client.discover.await_args.kwargs["genre"] == 27
+    assert "no such genre" in (await mick.write("popular western movies")).text
+
+
+async def test_popular_can_be_narrowed(mock_client, mick) -> None:
+    await mick.write("popular movies")
+    await mick.pick("Horror")
+    assert "Popular movies: Horror" in mick.last.text
+
+
+# --- Auto-download ---
+
+
+async def test_the_watchlist(mick) -> None:
+    listed = await mick.write("my watchlist")
+    assert listed.options == ["The Bear (2022)", "Dune: Part Two (2024)"]
+    assert "waiting for the home release" in listed.text
+
+
+async def test_add_a_movie(mock_client, mick) -> None:
+    form = await mick.write("add dune 2021 to auto download")
+    assert "in your library already" in form.text
+    await mick.pick("Cam until then")
+    await mick.pick("4K")
+    assert changes(mock_client) == []
+    done = await mick.press("Start Auto-download")
+    assert mock_client.follow.await_args.args == (
+        MediaType.MOVIE,
+        DUNE,
+        MovieFollowRequest(quality=MovieQuality.CAM_FIRST, resolution="4K"),
+    )
+    assert "Auto-download is on" in done.text
+
+
+def _nothing_listed(mock_client) -> None:
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[])
+
+
+async def test_add_a_show_from_an_episode(mock_client, mick) -> None:
+    _nothing_listed(mock_client)
+    await mick.write("follow the bear from s02e02")
+    await mick.press("Start Auto-download")
+    start = mock_client.follow.await_args.args[2].start
+    assert (start.mode, start.season, start.episode) == (FollowStartMode.FROM, 2, 2)
+
+
+async def test_choose_where_a_show_starts(mock_client, mick) -> None:
+    _nothing_listed(mock_client)
+    await mick.write("the bear")
+    await mick.pick("The Bear (2022)")
+    form = await mick.press("Auto-download")
+    assert "New episodes only, from today" in form.options
+    await mick.pick("From season 2")
+    await mick.pick("From episode 2")
+    await mick.press("Start Auto-download")
+    start = mock_client.follow.await_args.args[2].start
+    assert (start.season, start.episode) == (2, 2)
+
+
+async def test_a_failed_start_leaves_nothing_behind(mock_client, mick) -> None:
+    mock_client.follow.side_effect = None
+    await mick.write("add dune 2021")
+    assert "nothing was changed" in (await mick.press("Start Auto-download")).text
+    mock_client.remove_from_watchlist.assert_awaited_once_with(MediaType.MOVIE, DUNE)
+
+
+async def test_a_failed_start_keeps_what_someone_else_started(mock_client, mick) -> None:
+    mock_client.follow.side_effect = None
+    mock_client.add_to_watchlist.side_effect = None
+    mock_client.add_to_watchlist.return_value = followed_movie(kind=WatchlistKind.FOLLOWING)
+    await mick.write("add dune 2021")
+    await mick.press("Start Auto-download")
+    mock_client.remove_from_watchlist.assert_not_awaited()
+
+
+async def test_options_of_a_listed_show_keep_what_the_web_chose(mock_client, mick) -> None:
+    item = followed_show()
+    item.follow.numbering = NumberingMode.TMDB
+    item.follow.prefer_multi_audio = True
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[item])
+    await mick.write("my watchlist")
+    await mick.write("1")
+    await mick.press("Options")
+    await mick.pick("720p")
+    await mick.press("Save")
+    request = mock_client.follow.await_args.args[2]
+    assert isinstance(request, FollowRequest)
+    assert (request.resolution, request.numbering, request.prefer_multi_audio) == (
+        "720p",
+        NumberingMode.TMDB,
+        True,
+    )
+
+
+async def test_pause_resume_and_check_happen_at_once(mock_client, mick) -> None:
+    assert "Paused **The Bear (2022)**" in (await mick.write("pause the bear")).text
+    assert "by itself again" in (await mick.write("resume it")).text
+    assert "nothing new" in (await mick.write("check the bear now")).text
+    mock_client.check_follow.return_value = FollowCheckResponse(submitted=["S01E02"])
+    assert "started S01E02" in (await mick.write("check the bear")).text
+
+
+async def test_a_title_not_on_the_list(mick) -> None:
+    answer = await mick.write("pause heat")
+    assert "not on Auto-download" in answer.text
+    assert "Search for it" in answer.buttons
+
+
+async def test_stop_following_asks(mock_client, mick) -> None:
+    await mick.write("stop following the bear")
+    assert changes(mock_client) == []
+    await mick.press("Stop Auto-download")
+    mock_client.remove_from_watchlist.assert_awaited_once_with(MediaType.SHOW, BEAR)
+
+
+async def test_a_stopped_movie_can_be_retried(mock_client, mick) -> None:
+    movie = MovieFollowState(followed_at=NOW, stage=MovieStage.STOPPED)
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[followed_movie(movie=movie)])
+    await mick.write("my watchlist")
+    await mick.write("1")
+    await mick.press("Retry")
+    mock_client.retry_movie.assert_awaited_once()
+
+
+async def test_a_season_without_a_pack(mock_client, mick) -> None:
+    state = SeasonFollowState(season=1, mode=SeasonFollowMode.PACK_NOT_FOUND)
+    mock_client.watchlist_episodes.return_value = show(seasons_follow=[state])
+    await mick.write("my watchlist")
+    card = await mick.pick("The Bear")
+    assert "no pack" in card.text
+    asked = await mick.write("3")
+    assert "episode by episode" in asked.text
+    assert changes(mock_client) == []
+    await mick.press("Yes")
+    mock_client.decide_season.assert_awaited_once_with(BEAR, 1, SeasonFollowMode.EPISODES)
+
+
+# --- episodes ---
+
+
+async def test_episodes_and_what_is_missing(mick) -> None:
+    await mick.write("episodes of the bear")
+    assert "Season 1: 1 of 2 in Jellyfin" in mick.last.text
+    assert "Season 1: 2" in (await mick.press("What is missing")).text
+    inside = await mick.pick("Season 1")
+    assert "**2. Hands** - missing" in inside.text
+    assert "season 1, episode 2" in (await mick.pick("Hands")).text
+
+
+async def test_a_movie_has_no_episodes(mick) -> None:
+    assert "is a movie" in (await mick.write("episodes of dune 2021")).text
+
+
+async def test_auto_download_can_retry_an_episode(mock_client, mick) -> None:
+    listed = episodes()
+    listed[1].submitted = SubmissionState.SUBMITTED
+    followed = show(episodes=listed, watchlist_kind=WatchlistKind.FOLLOWING)
+    mock_client.browse_show.return_value = mock_client.watchlist_episodes.return_value = followed
+    await mick.write("episodes of the bear season 1")
+    await mick.pick("Hands")
+    await mick.press("Let Auto-download retry")
+    mock_client.retry_episode.assert_awaited_once_with(BEAR, 1, 2)
+
+
+async def test_an_unknown_season(mick) -> None:
+    assert "There is no" in (await mick.write("episodes of the bear season 9")).text
+
+
+# --- jobs ---
+
+
+async def test_how_a_download_stands(mock_client, mick) -> None:
+    assert "DONE" in (await mick.write("is dune done")).text
+    mock_client.list_jobs.return_value = JobsResponse(status="success", jobs=[])
+    assert "In Jellyfin" in (await mick.write("is dune done")).text
+    assert "no download of **heat**" in (await mick.write("is heat done")).text
+
+
+async def test_retry_and_dismiss_ask(mock_client, mick) -> None:
+    assert "stalled" in (await mick.write("retry heat")).text
+    assert changes(mock_client) == []
+    await mick.press("Retry")
+    mock_client.retry_job.assert_awaited_once_with("job-2")
+    await mick.write("dismiss heat")
+    await mick.press("Dismiss")
+    mock_client.dismiss_job.assert_awaited_once_with("job-2")
+    assert "is stuck" in (await mick.write("retry dune")).text
+
+
+async def test_redo_replaces_a_finished_download(mock_client, mick) -> None:
+    listed = await mick.write("redo dune")
+    assert "replaces the original download" in listed.text
+    asked = await mick.pick("4K")
+    assert "replaces the download of Dune (2021)" in asked.text
+    assert changes(mock_client) == []
+    await mick.press("Replace")
+    assert mock_client.redo.await_args.args[0] == "job-1"
+    assert mock_client.download.await_count == 0
+
+
+async def test_a_vanished_torrent_offers_redo_instead_of_retry(mock_client, mick) -> None:
+    gone = job(status="NEEDS_ATTENTION", attention_cause="TORRENT_GONE")
+    mock_client.list_jobs.return_value = JobsResponse(status="success", jobs=[gone])
+    await mick.write("what failed")
+    assert (await mick.write("1")).buttons == ["Redo", "Dismiss", "Title"]
+
+
+# --- library ---
+
+
+async def test_do_i_have_it(mick) -> None:
+    assert "8.0 GB" in (await mick.write("do i have dune")).text
+    answer = await mick.write("do i have heat")
+    assert "not in the library" in answer.text
+
+
+async def test_what_is_in_the_library(mick) -> None:
+    listed = await mick.write("what movies do i have")
+    assert "Movies in Jellyfin: 1, 8.0 GB" in listed.text
+    assert listed.options == ["Dune (2021)"]
+
+
+async def test_delete_shows_the_plan_first(mock_client, mick) -> None:
+    plan = await mick.write("delete dune")
+    assert "Dune (2021).mkv" in plan.text and "8.0 GB" in plan.text
+    assert "cannot be undone" in plan.text
+    assert changes(mock_client) == []
+    done = await mick.press("Delete")
+    request = mock_client.delete_from_library.await_args.args[0]
+    assert (request.fingerprint, request.stop_following) == ("f1", False)
+    assert "8.0 GB free again" in done.text
+
+
+async def test_keeping_it_deletes_nothing(mock_client, mick) -> None:
+    await mick.write("delete dune")
+    assert (await mick.press("Keep it")).content == "Nothing was deleted."
+    assert changes(mock_client) == []
+
+
+async def test_delete_a_season(mock_client, mick) -> None:
+    plan = await mick.write("delete the bear season 1")
+    assert "The Bear, season 1" in plan.text
+    assert mock_client.library_deletion_plan.await_args.args[0].season == 1
+
+
+async def test_delete_it_means_the_season_talked_about(mock_client, mick) -> None:
+    await mick.write("the bear season 2")
+    await mick.write("delete it")
+    assert mock_client.library_deletion_plan.await_args.args[0].season == 2
+
+
+async def test_delete_a_show_asks_what_of_it(mock_client, mick) -> None:
+    asked = await mick.write("delete the bear")
+    assert asked.options == ["The whole show", "Season 1", "Season 2"]
+    await mick.write("the first one")
+    await mick.press("Delete and stop Auto-download")
+    assert mock_client.delete_from_library.await_args.args[0].stop_following
+
+
+async def test_a_refused_or_unanswered_delete(mock_client, mick) -> None:
+    mock_client.delete_from_library.return_value = _refusal("PLAN_CHANGED", "It changed.")
+    await mick.write("delete dune")
+    assert (await mick.press("Delete")).content == "It changed."
+    mock_client.delete_from_library.return_value = None
+    await mick.write("delete dune")
+    assert "not certain" in (await mick.press("Delete")).text
+
+
+async def test_a_title_jellyfin_did_not_match(mock_client, mick) -> None:
+    home_video = library_titles()[0].model_copy(update={"tmdb_id": None, "title": "Birthday"})
+    mock_client.list_library.return_value.titles = [home_video]
+    await mick.write("library")
+    assert (await mick.write("1")).buttons == ["Delete..."]
+    mock_client.library_deletion_plan.reset_mock()
+    await mick.write("delete it")
+    mock_client.library_deletion_plan.assert_awaited_once()
+
+
+# --- the rest ---
+
+
+async def test_storage_seeding_and_messages(mock_client, mick) -> None:
+    assert "1200.0 GB" in (await mick.write("how much space is left")).text
+    await mick.write("stop seeding")
+    assert changes(mock_client) == []
+    assert "Stopped 2 torrents." in (await mick.press("Stop seeding")).text
+    assert "Messages are on" in (await mick.write("messages on")).text
+    mock_client.turn_notices_on.assert_awaited_once_with(1)
+    assert "Messages are off" in (await mick.write("messages off")).text
+
+
+async def test_the_link_to_the_web_page(mock_client, mick) -> None:
+    answer = await mick.write("what's the link to the web ui?")
+    assert "http://192.0.2.7:8081" in answer.text and "at home" in answer.text
+    mock_client.get_settings.return_value = web_address("192.0.2.7:8081")
+    assert "http://192.0.2.7:8081" in (await mick.write("link")).text
+    for unusable in ("", "javascript:alert(1)", "on the fridge"):
+        mock_client.get_settings.return_value = web_address(unusable)
+        assert "is not set" in (await mick.write("link")).text
+
+
+async def test_help_and_menu(mick) -> None:
+    assert (await mick.write("help")).content == HELP_TEXT
+    for text in ("menu", "hi", "", "/search dune"):
+        assert (await mick.write(text)).content == MENU_TEXT
+
+
+async def test_small_talk_never_repeats_itself(mick) -> None:
+    said = [(await mick.write("tell me a joke")).content for _ in range(10)]
+    assert all(a != b for a, b in zip(said, said[1:], strict=False))
+    assert "Press the button" in (await mick.write("yes")).text
+
+
+async def test_a_gateway_that_is_away(mock_client, mick) -> None:
+    for name in ("list_jobs", "list_library", "list_watchlist", "get_transfers", "get_storage"):
+        getattr(mock_client, name).return_value = None
+    for text in ("jobs", "library", "my watchlist", "downloads", "storage", "delete dune"):
+        assert (await mick.write(text)).content == NO_ANSWER_MESSAGE, text
+
+
+async def test_a_surprise_is_answered_too(mock_client, mick) -> None:
+    mock_client.get_storage.side_effect = RuntimeError("boom")
+    with pytest.raises(AssertionError, match="see the log"):
+        await mick.write("storage")
+
+
+async def test_the_log_counts_and_never_quotes(mock_client, mock_config, caplog) -> None:
+    today = [date(2026, 12, 1)]
+    mick = Person(mock_client, mock_config, tally=Tally(today=lambda: today[0]))
+    for text in ("dune", "storage", "thanks", "xyzzy"):
+        await mick.write(text)
+    today[0] = date(2026, 12, 2)
+    with caplog.at_level(logging.INFO):
+        mick.tally.note(Kind.TALK)
+    assert "2026-12-01: 1 commands, 1 titles, 1 small talk, 1 not understood" in caplog.text
+    assert "xyzzy" not in caplog.text
+
+
+# --- a chain that is broken off ---
+
+
+async def test_another_title_in_the_middle_starts_over(mock_client, mick) -> None:
+    asked = await mick.write("download the bear")
+    assert asked.options == ["Season 1", "Season 2"]
+    assert "Get Out (2017)" in (await mick.write("get out")).text
+    assert "Download **Get Out (2017)**" in (await mick.write("download it")).text
+    assert changes(mock_client) == []
+
+
+async def test_an_old_button_keeps_its_own_title(mock_client, mick) -> None:
+    old = await mick.write("download dune 2021")
+    await mick.write("get out")
+    await mick.press("Download", on=old)
+    assert mock_client.download_best.await_args.args[0].tmdb_id == DUNE
+
+
+async def test_a_new_list_replaces_the_old_one(mick) -> None:
+    await mick.write("dune")
+    await mick.write("the bear")
+    assert "The Bear (2022)" in (await mick.write("the first one")).text
+
+
+async def test_a_season_does_not_stick_to_the_next_title(mick) -> None:
+    await mick.write("the bear season 2")
+    await mick.write("dune 2021")
+    asked = await mick.write("download it")
+    assert "Dune (2021)" in asked.text and "season" not in asked.text
+
+
+async def test_small_talk_does_not_lose_the_thread(mick) -> None:
+    await mick.write("dune 2021")
+    await mick.write("thanks")
+    assert "Dune (2021)" in (await mick.write("download it")).text

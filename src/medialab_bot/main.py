@@ -60,9 +60,19 @@ async def _run(config: AppConfig) -> None:
             logger.info("bot shutting down")
 
 
+_LOGGERS_WITH_ADDRESSES = ("httpx", "httpcore")
+
+
+def quiet_loggers() -> None:
+    # At DEBUG this logger prints every message body.
+    logging.getLogger("discord.http").setLevel(logging.INFO)
+    # At INFO these print every address, which holds what someone searched for.
+    for name in _LOGGERS_WITH_ADDRESSES:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
 def main() -> None:
     config = AppConfig()
     logging.basicConfig(level=config.log_level.upper())
-    # At DEBUG this logger prints every message body.
-    logging.getLogger("discord.http").setLevel(logging.INFO)
+    quiet_loggers()
     asyncio.run(_run(config))

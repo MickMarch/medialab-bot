@@ -1,5 +1,24 @@
 """Presentation helpers for Discord text. Formatting only, no contracts."""
 
+import re
+
+_MARKDOWN = re.compile(r"([\\*_~`|>\[\]])")
+
+
+_ERROR_LENGTH = 200
+
+
+def shorten(text: str, length: int = _ERROR_LENGTH) -> str:
+    """An error of a download can be a page long."""
+    return text if len(text) <= length else f"{text[: length - 3]}..."
+
+
+def as_text(text: str) -> str:
+    """Shown as it is written: names come from outside, and could hold a link
+    that reads as something else. discord.py's own escaping misses some brackets."""
+    return _MARKDOWN.sub(r"\\\1", text)
+
+
 _UNIT_STEP = 1000
 """Decimal units, matching what torrent indexers and qBittorrent's UI display."""
 _UNITS = ("B", "KB", "MB", "GB", "TB")

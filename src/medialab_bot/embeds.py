@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 import discord
 from medialab_contracts import (
     PosterSize,
@@ -5,58 +7,72 @@ from medialab_contracts import (
     poster_url,
 )
 
-from medialab_bot.constants import DISCORD_EMBED_MAX_FIELDS, WATCHLIST_MARKERS
-from medialab_bot.format import format_progress
-from medialab_bot.schemas.jobs import JobsResponse
+from medialab_bot.constants import (
+    DISCORD_EMBED_MAX_DESCRIPTION_LENGTH,
+    DISCORD_EMBED_MAX_FIELD_LENGTH,
+    DISCORD_EMBED_MAX_FIELDS,
+    DISCORD_EMBED_MAX_LENGTH,
+    DISCORD_EMBED_MAX_TITLE_LENGTH,
+    WATCHLIST_MARKERS,
+)
+from medialab_bot.format import as_text, format_progress, shorten
+from medialab_bot.schemas.jobs import JobView
 from medialab_bot.schemas.system import DiskUsageResponse
 from medialab_bot.schemas.transfers import MergedTransfersResponse
 
 _BYTES_PER_KB = 1024
+_ROOM_FOR_THE_NOTE = 100
+
+
+def _add_all(embed: discord.Embed, fields: Sequence[tuple[str, str]], noun: str) -> None:
+    """As many as Discord takes; it refuses an embed that is too large outright."""
+    for name, value in fields[:DISCORD_EMBED_MAX_FIELDS]:
+        name = name[:DISCORD_EMBED_MAX_TITLE_LENGTH]
+        value = value[:DISCORD_EMBED_MAX_FIELD_LENGTH]
+        if len(embed) + len(name) + len(value) > DISCORD_EMBED_MAX_LENGTH - _ROOM_FOR_THE_NOTE:
+            break
+        embed.add_field(name=name, value=value, inline=False)
+    _cap_note(embed, len(fields), noun)
 
 
 def _cap_note(embed: discord.Embed, total: int, noun: str) -> None:
-    """Discord rejects an embed with more than 25 fields outright, which left the
-    command "thinking" forever; show the first 25 and say how many are hidden."""
-    hidden = total - DISCORD_EMBED_MAX_FIELDS
-    if hidden > 0:
-        embed.set_footer(
-            text=f"Showing {DISCORD_EMBED_MAX_FIELDS} of {total} {noun}; {hidden} more not shown."
-        )
+    shown = len(embed.fields)
+    if total > shown:
+        embed.set_footer(text=f"Showing {shown} of {total} {noun}; {total - shown} more not shown.")
 
 
 def transfers_embed(response: MergedTransfersResponse) -> discord.Embed:
     embed = discord.Embed(title="Active Transfers", color=discord.Color.green())
-    transfers = response.transfers.data
-    for t in transfers[:DISCORD_EMBED_MAX_FIELDS]:
+    fields = []
+    for t in response.transfers.data:
         dl = t.download_speed // _BYTES_PER_KB
         ul = t.upload_speed // _BYTES_PER_KB
-        embed.add_field(
-            name=t.name,
-            value=(
-                f"{t.progress * 100:.1f}% | {t.state} | "
-                f"DL {dl} KB/s | UL {ul} KB/s | ETA {t.eta_seconds}s"
-            ),
-            inline=False,
+        value = (
+            f"{t.progress * 100:.1f}% | {t.state} | "
+            f"DL {dl} KB/s | UL {ul} KB/s | ETA {t.eta_seconds}s"
         )
-    _cap_note(embed, len(transfers), "transfers")
+        fields.append((t.name, value))
+    _add_all(embed, fields, "transfers")
     return embed
 
 
-def jobs_embed(response: JobsResponse) -> discord.Embed:
+def jobs_embed(jobs: Sequence[JobView]) -> discord.Embed:
     embed = discord.Embed(title="Pipeline Jobs", color=discord.Color.gold())
-    for job in response.jobs[:DISCORD_EMBED_MAX_FIELDS]:
-        title = job.resolved_title or job.release_name or job.torrent_hash
+    fields = []
+    for job in jobs:
+        parts = [job.resolved_title or job.release_name or job.torrent_hash or job.id]
+        if job.season is not None:
+            parts.append(f"season {job.season}")
+        if job.episode is not None:
+            parts.append(f"episode {job.episode}")
         line = f"**{job.status}**"
         if job.last_error:
-            line += f" - {job.last_error}"
+            line += f" - {as_text(shorten(job.last_error))}"
         if job.progress is not None:
             line += f"\n{format_progress(job.progress.progress, job.progress.eta_seconds)}"
-        embed.add_field(
-            name=f"{title} ({job.media_type.value})",
-            value=f"{line}\nhash `{job.torrent_hash}`",
-            inline=False,
-        )
-    _cap_note(embed, len(response.jobs), "jobs")
+        name = f"{', '.join(parts)} ({job.media_type.value})"
+        fields.append((name, f"{line}\nhash `{job.torrent_hash}`"))
+    _add_all(embed, fields, "jobs")
     return embed
 
 
@@ -92,7 +108,9 @@ def title_embed(
 ) -> discord.Embed:
     """One title's card; the poster is a thumbnail only when TMDB has one."""
     embed = discord.Embed(
-        title=display_title(title, year), description=overview or None, color=discord.Color.teal()
+        title=display_title(title, year)[:DISCORD_EMBED_MAX_TITLE_LENGTH],
+        description=as_text(overview)[:DISCORD_EMBED_MAX_DESCRIPTION_LENGTH] or None,
+        color=discord.Color.teal(),
     )
     thumbnail = poster_url(poster_path, PosterSize.THUMBNAIL)
     if thumbnail is not None:
@@ -102,5 +120,20 @@ def title_embed(
     return embed
 
 
-def title_list_embed(heading: str, lines: list[str]) -> discord.Embed:
-    return discord.Embed(title=heading, description="\n".join(lines), color=discord.Color.teal())
+def title_list_embed(heading: str, lines: Sequence[str]) -> discord.Embed:
+    """As many whole lines as Discord takes."""
+    shown: list[str] = []
+    room = DISCORD_EMBED_MAX_DESCRIPTION_LENGTH
+    for line in lines:
+        room -= len(line) + 1
+        if room < 0:
+            break
+        shown.append(line)
+    embed = discord.Embed(
+        title=heading[:DISCORD_EMBED_MAX_TITLE_LENGTH],
+        description="\n".join(shown),
+        color=discord.Color.teal(),
+    )
+    if len(shown) < len(lines):
+        embed.set_footer(text=f"{len(lines) - len(shown)} more not shown.")
+    return embed
