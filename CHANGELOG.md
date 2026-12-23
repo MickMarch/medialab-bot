@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Reacting with a trash can to a message of the bot deletes that message (MickMarch/medialab#234).
+
 ## [2.24.0] - 2026-12-23
 
 ### Added

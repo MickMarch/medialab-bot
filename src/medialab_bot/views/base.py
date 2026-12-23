@@ -99,10 +99,17 @@ class Reply:
         self._otherwise = button
 
     async def busy(self, text: str) -> None:
-        if self._note is None:
+        if self._note is None or not await self._rewrite(self._note, content=text):
             self._note = await self._send(text)
-        else:
-            await self._note.edit(content=text)
+
+    @staticmethod
+    async def _rewrite(note: Any, **parts: Any) -> bool:
+        """False when the person deleted the note, so the answer needs a new message."""
+        try:
+            await note.edit(**parts)
+        except discord.NotFound:
+            return False
+        return True
 
     async def say(
         self,
@@ -124,10 +131,8 @@ class Reply:
             parts["embed"] = embed
         if view is not None:
             parts["view"] = view
-        if self._note is not None:
-            note, self._note = self._note, None
-            await note.edit(**parts)
-        else:
+        note, self._note = self._note, None
+        if note is None or not await self._rewrite(note, **parts):
             await self._send(**parts)
 
     async def offer(

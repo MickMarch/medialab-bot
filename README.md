@@ -79,6 +79,13 @@ the command words do not matter; a title goes to TMDB as it is written.
   messages not understood. The bot never logs what was written; the gateway
   logs its requests, search text included, like those of the web UI.
 
+## Removing a message
+
+React with the trash can (`:wastebasket:`) to a message of the bot in a private
+message, and the bot deletes it, however old it is. Only the message goes: a download
+that was started goes on. A reaction made while the bot is off is missed; take it off
+and add it again.
+
 ## The menu
 
 Popular, Watchlist, Library, Downloads, Jobs, Storage, Stop seeding, Delete,

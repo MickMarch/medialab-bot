@@ -35,6 +35,10 @@ class Door:
                 if person.state is BotPersonState.APPROVED
             }
 
+    def knows(self, user_id: int) -> bool:
+        """Whether this person is on the last list, for what is not worth a question."""
+        return user_id in self._approved
+
     async def is_approved(self, user: Person) -> bool:
         """Ask the gateway, which also notes that this person wrote. Someone who
         was just brushed off is not worth another question."""
