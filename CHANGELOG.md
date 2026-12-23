@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Only people approved in the web UI can use the bot, and only in a private message. Everyone else gets one of about 100 rude lines that give nothing away (MickMarch/medialab#213).
+- A menu of buttons, opened by writing `menu`. Writing a title searches for it (MickMarch/medialab#213).
+
+### Changed
+
+- When the gateway does not answer, a search says so instead of "no results" (MickMarch/medialab#213).
+
+### Removed
+
+- Every slash command, because Discord shows them to everyone who shares a server with the bot. The menu replaces them, except `/settings` and the rarer job filters, which are in the web UI (MickMarch/medialab#213).
+
 ## [2.21.0] - 2026-12-22
 
 ### Added

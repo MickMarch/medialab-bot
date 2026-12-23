@@ -17,3 +17,9 @@ def make_interaction() -> MagicMock:
     interaction.followup.send = AsyncMock(return_value=make_message_mock())
     interaction.edit_original_response = AsyncMock()
     return interaction
+
+
+def make_channel(spec: type | None = None) -> MagicMock:
+    channel = MagicMock(spec=spec)
+    channel.send = AsyncMock(return_value=make_message_mock())
+    return channel

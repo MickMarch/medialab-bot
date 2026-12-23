@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 from medialab_contracts import TransferInfo
 
-from medialab_bot.cogs.status import StatusCog
+from medialab_bot.actions.status import StatusActions
 from medialab_bot.schemas.actions import ActionResponse
 from medialab_bot.schemas.system import DiskUsageResponse
 from medialab_bot.schemas.transfers import MergedTransfersResponse
@@ -50,10 +50,10 @@ def _make_storage_response() -> DiskUsageResponse:
 @pytest.mark.asyncio
 async def test_transfers_defers_before_api_call(mock_client):
     mock_client.get_transfers = AsyncMock(return_value=_make_transfers_response([_make_transfer()]))
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.transfers.callback(cog, interaction)
+    await actions.transfers(interaction)
 
     interaction.response.defer.assert_awaited_once()
 
@@ -61,37 +61,35 @@ async def test_transfers_defers_before_api_call(mock_client):
 @pytest.mark.asyncio
 async def test_transfers_sends_embed_on_results(mock_client):
     mock_client.get_transfers = AsyncMock(return_value=_make_transfers_response([_make_transfer()]))
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.transfers.callback(cog, interaction)
+    await actions.transfers(interaction)
 
     interaction.followup.send.assert_awaited_once()
     assert interaction.followup.send.call_args.kwargs.get("embed") is not None
 
 
 @pytest.mark.asyncio
-async def test_transfers_sends_ephemeral_on_empty(mock_client):
+async def test_transfers_sends_on_empty(mock_client):
     mock_client.get_transfers = AsyncMock(return_value=_make_transfers_response([]))
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.transfers.callback(cog, interaction)
+    await actions.transfers(interaction)
 
     interaction.followup.send.assert_awaited_once()
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 @pytest.mark.asyncio
-async def test_transfers_sends_ephemeral_on_client_none(mock_client):
+async def test_transfers_sends_on_client_none(mock_client):
     mock_client.get_transfers = AsyncMock(return_value=None)
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.transfers.callback(cog, interaction)
+    await actions.transfers(interaction)
 
     interaction.followup.send.assert_awaited_once()
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 # --- /storage ---
@@ -100,10 +98,10 @@ async def test_transfers_sends_ephemeral_on_client_none(mock_client):
 @pytest.mark.asyncio
 async def test_storage_defers_before_api_call(mock_client):
     mock_client.get_storage = AsyncMock(return_value=_make_storage_response())
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.storage.callback(cog, interaction)
+    await actions.storage(interaction)
 
     interaction.response.defer.assert_awaited_once()
 
@@ -111,25 +109,24 @@ async def test_storage_defers_before_api_call(mock_client):
 @pytest.mark.asyncio
 async def test_storage_sends_embed_on_results(mock_client):
     mock_client.get_storage = AsyncMock(return_value=_make_storage_response())
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.storage.callback(cog, interaction)
+    await actions.storage(interaction)
 
     interaction.followup.send.assert_awaited_once()
     assert interaction.followup.send.call_args.kwargs.get("embed") is not None
 
 
 @pytest.mark.asyncio
-async def test_storage_sends_ephemeral_on_client_none(mock_client):
+async def test_storage_sends_on_client_none(mock_client):
     mock_client.get_storage = AsyncMock(return_value=None)
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.storage.callback(cog, interaction)
+    await actions.storage(interaction)
 
     interaction.followup.send.assert_awaited_once()
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 # --- /stop-seeding ---
@@ -140,12 +137,12 @@ async def test_stop_seeding_defers_before_api_call(mock_client):
     mock_client.stop_seeding = AsyncMock(
         return_value=ActionResponse(status="success", message="All seeding transfers stopped.")
     )
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.stop_seeding.callback(cog, interaction)
+    await actions.stop_seeding(interaction)
 
-    interaction.response.defer.assert_awaited_once_with(ephemeral=True)
+    interaction.response.defer.assert_awaited_once_with()
     mock_client.stop_seeding.assert_awaited_once()
 
 
@@ -154,24 +151,22 @@ async def test_stop_seeding_reports_the_gateway_message(mock_client):
     mock_client.stop_seeding = AsyncMock(
         return_value=ActionResponse(status="success", message="All seeding transfers stopped.")
     )
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.stop_seeding.callback(cog, interaction)
+    await actions.stop_seeding(interaction)
 
     sent = interaction.followup.send.await_args
     assert "All seeding transfers stopped." in sent.args[0]
-    assert sent.kwargs["ephemeral"] is True
 
 
 @pytest.mark.asyncio
 async def test_stop_seeding_sends_failure_line_on_client_none(mock_client):
     mock_client.stop_seeding = AsyncMock(return_value=None)
-    cog = StatusCog(mock_client)
+    actions = StatusActions(mock_client)
     interaction = make_interaction()
 
-    await cog.stop_seeding.callback(cog, interaction)
+    await actions.stop_seeding(interaction)
 
     sent = interaction.followup.send.await_args
     assert "Failed" in sent.args[0]
-    assert sent.kwargs["ephemeral"] is True

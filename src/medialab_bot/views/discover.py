@@ -1,6 +1,6 @@
-"""/popular and /watchlist: pick a title, then Download or Auto-download.
+"""Popular and Watchlist: pick a title, then Download or Auto-download.
 
-Download hands off to the same scope pickers and torrent search as /search.
+Download hands off to the same scope pickers and torrent search as a typed title.
 Auto-download is one tap with the defaults: a show's new episodes only, a movie's
 home release, both at the default resolution. Every other control lives in the web UI.
 """
@@ -29,6 +29,7 @@ from medialab_bot.constants import (
     PAUSED_MARKER,
 )
 from medialab_bot.embeds import display_title, title_embed, watchlist_marker
+from medialab_bot.views.base import PrivateView
 from medialab_bot.views.scope import prompt_show_scope
 from medialab_bot.views.torrent import run_torrent_search
 
@@ -70,7 +71,7 @@ def _value(item: ListedTitle) -> str:
 def _watchlist_annotations(item: ListedTitle) -> list[str]:
     if isinstance(item, DiscoverItem):
         return [watchlist_marker(item.watchlist_kind)] if item.on_watchlist else []
-    # Every /watchlist item downloads by itself; only a paused one is worth calling out.
+    # Every watchlist item downloads by itself; only a paused one is worth calling out.
     parts = [PAUSED_MARKER] if _is_paused(item) else []
     if item.follow is not None and item.follow.last_submitted:
         parts.append(f"{_LAST_SUBMITTED_PREFIX}{item.follow.last_submitted}")
@@ -97,7 +98,7 @@ def _details(item: ListedTitle) -> str:
     return _SEPARATOR.join([item.media_type.value, *_annotations(item)])
 
 
-class TitleActionView(discord.ui.View):
+class TitleActionView(PrivateView):
     """Download, and Auto-download or Stop auto-download, for one chosen title."""
 
     def __init__(
@@ -135,7 +136,7 @@ class TitleActionView(discord.ui.View):
             self.follow_button.style = discord.ButtonStyle.success
 
     async def _on_download(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         item = self._item
         year = item.year or ""
         if item.media_type is MediaType.SHOW:
@@ -182,7 +183,7 @@ class TitleActionView(discord.ui.View):
         return True
 
     async def _on_toggle_follow(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         # A second press while the first one runs would undo it.
         if self._is_changing:
             return
@@ -199,14 +200,14 @@ class TitleActionView(discord.ui.View):
         else:
             ok = await self._client.remove_from_watchlist(item.media_type, item.tmdb_id)
         if not ok:
-            await interaction.followup.send(_WATCHLIST_ERROR, ephemeral=True)
+            await interaction.followup.send(_WATCHLIST_ERROR)
             return
         self._on_watchlist = start
         self._render_buttons()
         await interaction.edit_original_response(view=self)
 
 
-class TitlePickView(discord.ui.View):
+class TitlePickView(PrivateView):
     """Select menu over a discover or watchlist list; the pick opens a TitleActionView."""
 
     def __init__(
@@ -238,10 +239,10 @@ class TitlePickView(discord.ui.View):
         try:
             item = self._by_value[interaction.data["values"][0]]
         except (KeyError, IndexError, TypeError):
-            await interaction.response.send_message(_SELECTION_ERROR, ephemeral=True)
+            await interaction.response.send_message(_SELECTION_ERROR)
             return
 
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         footer = IN_LIBRARY_MARKER.capitalize() if item.in_library else None
         embed = title_embed(
             item.title,
@@ -256,4 +257,4 @@ class TitlePickView(discord.ui.View):
             results_per_resolution=self._results_per_resolution,
             on_watchlist=_is_on_watchlist(item),
         )
-        await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+        await interaction.followup.send(embed=embed, view=view)

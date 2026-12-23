@@ -16,6 +16,7 @@ from medialab_bot.constants import (
     DISCORD_SELECT_MAX_OPTIONS,
     DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH,
 )
+from medialab_bot.views.base import PrivateView
 from medialab_bot.views.torrent import run_torrent_search
 
 WHOLE_SERIES_VALUE = "all"
@@ -26,7 +27,7 @@ MIN_TARGETABLE_SEASON = 1
 _SELECTION_ERROR = "Something went wrong with your selection. Please try again."
 
 
-class SeasonScopeSelectMenu(discord.ui.View):
+class SeasonScopeSelectMenu(PrivateView):
     """Picks the whole series or a specific season for a show download."""
 
     def __init__(
@@ -78,11 +79,11 @@ class SeasonScopeSelectMenu(discord.ui.View):
         try:
             value = interaction.data["values"][0]
         except (KeyError, IndexError):
-            await interaction.response.send_message(_SELECTION_ERROR, ephemeral=True)
+            await interaction.response.send_message(_SELECTION_ERROR)
             return
 
         if value == WHOLE_SERIES_VALUE:
-            await interaction.response.defer(ephemeral=True)
+            await interaction.response.defer()
             await run_torrent_search(
                 interaction,
                 self._client,
@@ -99,10 +100,10 @@ class SeasonScopeSelectMenu(discord.ui.View):
             season_number = int(value.removeprefix(SEASON_VALUE_PREFIX))
             episode_count = int(self._seasons[season_number].get("episode_count", 0))
         except (KeyError, ValueError):
-            await interaction.response.send_message(_SELECTION_ERROR, ephemeral=True)
+            await interaction.response.send_message(_SELECTION_ERROR)
             return
 
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         view = EpisodeScopeSelectMenu(
             client=self._client,
             episode_count=episode_count,
@@ -119,7 +120,7 @@ class SeasonScopeSelectMenu(discord.ui.View):
         )
 
 
-class EpisodeScopeSelectMenu(discord.ui.View):
+class EpisodeScopeSelectMenu(PrivateView):
     """Picks the whole season or a single episode within a chosen season."""
 
     def __init__(
@@ -162,7 +163,7 @@ class EpisodeScopeSelectMenu(discord.ui.View):
         try:
             value = interaction.data["values"][0]
         except (KeyError, IndexError):
-            await interaction.response.send_message(_SELECTION_ERROR, ephemeral=True)
+            await interaction.response.send_message(_SELECTION_ERROR)
             return
 
         episode: int | None = None
@@ -170,10 +171,10 @@ class EpisodeScopeSelectMenu(discord.ui.View):
             try:
                 episode = int(value.removeprefix(EPISODE_VALUE_PREFIX))
             except ValueError:
-                await interaction.response.send_message(_SELECTION_ERROR, ephemeral=True)
+                await interaction.response.send_message(_SELECTION_ERROR)
                 return
 
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         await run_torrent_search(
             interaction,
             self._client,

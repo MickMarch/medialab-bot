@@ -5,6 +5,7 @@ import discord
 from medialab_bot.client import OrchestratorClient
 from medialab_bot.constants import DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH
 from medialab_bot.schemas.jobs import JobView
+from medialab_bot.views.base import PrivateView
 
 _RETRY_PLACEHOLDER = "Retry a failed or flagged job..."
 _DISMISS_PLACEHOLDER = "Dismiss a flagged job (files untouched)..."
@@ -13,7 +14,7 @@ _SELECTION_ERROR = "Something went wrong with your selection. Please try again."
 JobAction = Callable[[str], Awaitable[JobView | None]]
 
 
-class JobRetryView(discord.ui.View):
+class JobRetryView(PrivateView):
     """Two select menus over the flagged jobs: retry one from its last good
     state, or dismiss one a human judged not worth pursuing. Each is one tap
     and one gateway call; anything more belongs in the web UI."""
@@ -58,16 +59,15 @@ class JobRetryView(discord.ui.View):
         try:
             job_id = interaction.data["values"][0]
         except (KeyError, IndexError):
-            await interaction.response.send_message(_SELECTION_ERROR, ephemeral=True)
+            await interaction.response.send_message(_SELECTION_ERROR)
             return
 
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         job = await action(job_id)
         if job is None:
-            await interaction.followup.send(f"{verb} request failed.", ephemeral=True)
+            await interaction.followup.send(f"{verb} request failed.")
             return
 
         await interaction.followup.send(
             f"{past} job `{job_id}` - now **{job.status}**.",
-            ephemeral=True,
         )

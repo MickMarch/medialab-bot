@@ -3,7 +3,6 @@ from medialab_contracts import WatchlistKind
 DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH = 100
 DISCORD_SELECT_MAX_OPTIONS = 25
 DISCORD_EMBED_MAX_FIELDS = 25
-DISCORD_AUTOCOMPLETE_MAX_CHOICES = 25
 
 # Gateway error codes whose detail is written for the user and shown as it is.
 # Every other code keeps the generic message.

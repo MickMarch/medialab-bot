@@ -5,15 +5,7 @@ import discord
 import pytest
 from medialab_contracts import NoticeOutcome, PendingNotice, PendingNoticesResponse
 
-from medialab_bot.cogs.notifications import (
-    BLOCKED_MESSAGE,
-    GATEWAY_FAILED_MESSAGE,
-    OFF_MESSAGE,
-    ON_MESSAGE,
-    UNREACHABLE_MESSAGE,
-    NotificationsCog,
-)
-from tests.helpers import make_interaction
+from medialab_bot.cogs.notifications import NotificationsCog
 
 pytestmark = pytest.mark.asyncio
 
@@ -53,12 +45,20 @@ def bot(user) -> MagicMock:
 
 
 @pytest.fixture
-def cog(bot, mock_client) -> NotificationsCog:
+def door() -> MagicMock:
+    return MagicMock(refresh=AsyncMock())
+
+
+@pytest.fixture
+def menu() -> MagicMock:
+    return MagicMock()
+
+
+@pytest.fixture
+def cog(bot, mock_client, door, menu) -> NotificationsCog:
     mock_client.get_pending_notices = AsyncMock(return_value=PendingNoticesResponse(notices=[]))
     mock_client.report_notice_results = AsyncMock(return_value=True)
-    mock_client.turn_notices_on = AsyncMock(return_value=True)
-    mock_client.turn_notices_off = AsyncMock(return_value=True)
-    return NotificationsCog(bot, mock_client, poll_seconds=30)
+    return NotificationsCog(bot, mock_client, door, lambda: menu, poll_seconds=30)
 
 
 def _waiting(mock_client, *notices: PendingNotice) -> None:
@@ -151,38 +151,14 @@ async def test_the_loop_survives_an_unexpected_error(cog, mock_client):
     await cog._poll.coro(cog)
 
 
-async def _run(cog, command) -> str:
-    interaction = make_interaction()
-    interaction.user.id = USER_ID
-    await command.callback(cog, interaction)
-    assert interaction.followup.send.await_args.kwargs["ephemeral"] is True
-    return interaction.followup.send.await_args.args[0]
+async def test_the_list_of_people_is_kept_fresh_on_every_round(cog, door):
+    await cog._poll.coro(cog)
+    door.refresh.assert_awaited_once()
 
 
-async def test_on_checks_that_messages_arrive(cog, mock_client, user):
-    assert await _run(cog, cog.on) == ON_MESSAGE
-    user.send.assert_awaited_once()
-    mock_client.turn_notices_on.assert_awaited_once_with(USER_ID)
-
-
-@pytest.mark.parametrize(
-    ("error", "reply"), [(BLOCKED, BLOCKED_MESSAGE), (TimeoutError(), UNREACHABLE_MESSAGE)]
-)
-async def test_on_turns_nothing_on_when_messages_do_not_arrive(
-    cog, mock_client, user, error, reply
-):
-    user.send.side_effect = error
-    assert await _run(cog, cog.on) == reply
-    mock_client.turn_notices_on.assert_not_awaited()
-
-
-async def test_off(cog, mock_client):
-    assert await _run(cog, cog.off) == OFF_MESSAGE
-    mock_client.turn_notices_off.assert_awaited_once_with(USER_ID)
-
-
-async def test_gateway_failure_is_said(cog, mock_client):
-    mock_client.turn_notices_on.return_value = False
-    mock_client.turn_notices_off.return_value = False
-    assert await _run(cog, cog.on) == GATEWAY_FAILED_MESSAGE
-    assert await _run(cog, cog.off) == GATEWAY_FAILED_MESSAGE
+async def test_a_hello_brings_the_menu(cog, mock_client, user, menu):
+    _waiting(mock_client, _notice(1).model_copy(update={"show_menu": True}), _notice(2))
+    await cog.deliver_waiting()
+    first, second = user.send.await_args_list
+    assert first.kwargs["view"] is menu
+    assert "view" not in second.kwargs

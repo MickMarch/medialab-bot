@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 from medialab_contracts import MediaType
 
-from medialab_bot.cogs.jobs import JobsCog
+from medialab_bot.actions.jobs import JobsActions
 from medialab_bot.schemas.jobs import JobsResponse, JobView
 from medialab_bot.views.jobs import JobRetryView
 from tests.helpers import make_interaction
@@ -31,10 +31,10 @@ async def test_jobs_defers_before_api_call(mock_client):
     mock_client.list_jobs = AsyncMock(
         return_value=JobsResponse(status="success", jobs=[_make_job()])
     )
-    cog = JobsCog(mock_client)
+    actions = JobsActions(mock_client)
     interaction = make_interaction()
 
-    await cog.jobs.callback(cog, interaction)
+    await actions.jobs(interaction)
 
     interaction.response.defer.assert_awaited_once()
 
@@ -42,10 +42,10 @@ async def test_jobs_defers_before_api_call(mock_client):
 @pytest.mark.asyncio
 async def test_jobs_passes_status_filter(mock_client):
     mock_client.list_jobs = AsyncMock(return_value=JobsResponse(status="success", jobs=[]))
-    cog = JobsCog(mock_client)
+    actions = JobsActions(mock_client)
     interaction = make_interaction()
 
-    await cog.jobs.callback(cog, interaction, status="FAILED")
+    await actions.jobs(interaction, status="FAILED")
 
     mock_client.list_jobs.assert_awaited_once_with(status="FAILED")
 
@@ -55,10 +55,10 @@ async def test_jobs_sends_embed_on_results(mock_client):
     mock_client.list_jobs = AsyncMock(
         return_value=JobsResponse(status="success", jobs=[_make_job()])
     )
-    cog = JobsCog(mock_client)
+    actions = JobsActions(mock_client)
     interaction = make_interaction()
 
-    await cog.jobs.callback(cog, interaction)
+    await actions.jobs(interaction)
 
     assert interaction.followup.send.call_args.kwargs.get("embed") is not None
 
@@ -68,23 +68,23 @@ async def test_jobs_attaches_retry_view_when_failed_present(mock_client):
     mock_client.list_jobs = AsyncMock(
         return_value=JobsResponse(status="success", jobs=[_make_job(status="FAILED")])
     )
-    cog = JobsCog(mock_client)
+    actions = JobsActions(mock_client)
     interaction = make_interaction()
 
-    await cog.jobs.callback(cog, interaction)
+    await actions.jobs(interaction)
 
     assert isinstance(interaction.followup.send.call_args.kwargs.get("view"), JobRetryView)
 
 
 @pytest.mark.asyncio
 async def test_jobs_omits_view_when_none_failed(mock_client):
-    # discord.py rejects view=None; the cog must omit the kwarg entirely when
+    # discord.py rejects view=None; the actions must omit the kwarg entirely when
     # there is no failed job, not pass None. Mirror that contract in the mock so
     # a regression (passing view=None) fails here instead of only at runtime.
     mock_client.list_jobs = AsyncMock(
         return_value=JobsResponse(status="success", jobs=[_make_job(status="DONE")])
     )
-    cog = JobsCog(mock_client)
+    actions = JobsActions(mock_client)
     interaction = make_interaction()
 
     async def _send(*args, **kwargs):
@@ -93,7 +93,7 @@ async def test_jobs_omits_view_when_none_failed(mock_client):
 
     interaction.followup.send = AsyncMock(side_effect=_send)
 
-    await cog.jobs.callback(cog, interaction)
+    await actions.jobs(interaction)
 
     assert "view" not in interaction.followup.send.call_args.kwargs
 
@@ -101,10 +101,10 @@ async def test_jobs_omits_view_when_none_failed(mock_client):
 @pytest.mark.asyncio
 async def test_jobs_sends_message_on_empty(mock_client):
     mock_client.list_jobs = AsyncMock(return_value=JobsResponse(status="success", jobs=[]))
-    cog = JobsCog(mock_client)
+    actions = JobsActions(mock_client)
     interaction = make_interaction()
 
-    await cog.jobs.callback(cog, interaction)
+    await actions.jobs(interaction)
 
     interaction.followup.send.assert_awaited_once()
 
@@ -112,12 +112,10 @@ async def test_jobs_sends_message_on_empty(mock_client):
 @pytest.mark.asyncio
 async def test_jobs_handles_client_none(mock_client):
     mock_client.list_jobs = AsyncMock(return_value=None)
-    cog = JobsCog(mock_client)
+    actions = JobsActions(mock_client)
     interaction = make_interaction()
 
-    await cog.jobs.callback(cog, interaction)
-
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
+    await actions.jobs(interaction)
 
 
 # --- JobRetryView ---
@@ -145,18 +143,16 @@ async def test_retry_view_handles_failure(mock_client):
 
     await view.select.callback(interaction)
 
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
-
 
 @pytest.mark.asyncio
 async def test_jobs_attaches_retry_view_when_needs_attention_present(mock_client):
     mock_client.list_jobs = AsyncMock(
         return_value=JobsResponse(status="success", jobs=[_make_job(status="NEEDS_ATTENTION")])
     )
-    cog = JobsCog(mock_client)
+    actions = JobsActions(mock_client)
     interaction = make_interaction()
 
-    await cog.jobs.callback(cog, interaction)
+    await actions.jobs(interaction)
 
     kwargs = interaction.followup.send.await_args.kwargs
     assert isinstance(kwargs["view"], JobRetryView)
@@ -197,7 +193,6 @@ async def test_dismiss_select_handles_failure(mock_client):
 
     await view.dismiss_select.callback(interaction)
 
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
     assert "failed" in interaction.followup.send.await_args.args[0].lower()
 
 

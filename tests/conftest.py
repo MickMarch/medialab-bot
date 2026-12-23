@@ -17,6 +17,7 @@ def mock_client():
         )
     )
     client.close = AsyncMock()
+    client.discover_genres = AsyncMock(return_value=None)
     return client
 
 

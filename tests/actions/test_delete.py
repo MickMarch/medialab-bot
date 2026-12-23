@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from medialab_contracts import MediaType
 
-from medialab_bot.cogs.delete import DeleteCog
+from medialab_bot.actions.delete import DeleteActions
 from medialab_bot.schemas.deletion import DeletionPlan
 from medialab_bot.schemas.jobs import JobsResponse, JobView
 from medialab_bot.views.delete import (
@@ -55,10 +55,10 @@ async def test_delete_lists_jobs_except_deleted(mock_client):
             status="success", jobs=[_job("DONE", "a"), _job("DELETED", "b"), _job("FAILED", "c")]
         )
     )
-    cog = DeleteCog(mock_client)
+    actions = DeleteActions(mock_client)
     interaction = make_interaction()
-    await cog.delete.callback(cog, interaction)
-    interaction.response.defer.assert_awaited_once_with(ephemeral=True)
+    await actions.delete(interaction)
+    interaction.response.defer.assert_awaited_once_with()
     view = interaction.followup.send.await_args.kwargs["view"]
     assert isinstance(view, DeleteSelectView)
     assert [o.value for o in view.select.options] == ["a", "c"]
@@ -66,9 +66,9 @@ async def test_delete_lists_jobs_except_deleted(mock_client):
 
 async def test_delete_says_nothing_to_delete(mock_client):
     mock_client.list_jobs = AsyncMock(return_value=JobsResponse(status="success", jobs=[]))
-    cog = DeleteCog(mock_client)
+    actions = DeleteActions(mock_client)
     interaction = make_interaction()
-    await cog.delete.callback(cog, interaction)
+    await actions.delete(interaction)
     assert "Nothing to delete" in interaction.followup.send.await_args.args[0]
 
 
