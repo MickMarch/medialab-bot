@@ -74,6 +74,7 @@ CHANGING = (
     "retry_episode",
     "retry_job",
     "retry_movie",
+    "set_setting",
     "stop_seeding",
 )
 

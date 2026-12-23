@@ -41,11 +41,15 @@ class PrivateView(discord.ui.View):
     async def on_error(
         self, interaction: discord.Interaction, error: Exception, item: discord.ui.Item
     ) -> None:
-        logger.error("A button press failed", exc_info=error)
-        try:
-            await (await Reply.to(interaction)).say(FAILED_MESSAGE)
-        except discord.HTTPException as refused:
-            logger.warning("Could not say so either: Discord said %s", refused.status)
+        await say_it_failed(interaction, error)
+
+
+async def say_it_failed(interaction: discord.Interaction, error: Exception) -> None:
+    logger.error("A button press failed", exc_info=error)
+    try:
+        await (await Reply.to(interaction)).say(FAILED_MESSAGE)
+    except discord.HTTPException as refused:
+        logger.warning("Could not say so either: Discord said %s", refused.status)
 
 
 @dataclass(frozen=True)

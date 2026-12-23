@@ -134,6 +134,13 @@ class Person:
             await on.edit(**parts)
 
         interaction.response.edit_message = edit_message
+
+        async def send_modal(form: Any) -> None:
+            answered.append("form")
+            assert len(form.title) <= 45 and all(len(i.label) <= 45 for i in form.children)
+            self.form = form
+
+        interaction.response.send_modal = send_modal
         interaction.followup.send = self._send
         self.answered = answered
         return interaction
@@ -142,6 +149,13 @@ class Person:
         message = on or self.last
         await message.button(label).callback(self._interaction(message))
         assert len(self.answered) == 1, "Discord wants exactly one answer to a press"
+        return self.last
+
+    async def fill(self, text: str) -> Shown:
+        """Send the form that the last button opened."""
+        self.form.line._value = text
+        await self.form.on_submit(self._interaction(self.last))
+        assert len(self.answered) == 1, "Discord wants exactly one answer to a form"
         return self.last
 
     async def pick(self, label: str, *, on: Shown | None = None) -> Shown:

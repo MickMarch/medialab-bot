@@ -87,6 +87,7 @@ class Commands:
             Intent.MESSAGES_ON: lambda reply, _: a.status.messages(reply, on=True),
             Intent.MESSAGES_OFF: lambda reply, _: a.status.messages(reply, on=False),
             Intent.WEBSITE: plain(a.status.website),
+            Intent.CHANGE_WEBSITE: lambda reply, r: a.status.ask_new_address(reply, r.address),
             Intent.MENU: lambda reply, _: reply.say(MENU_TEXT, view=MenuView(a)),
             Intent.HELP: lambda reply, _: reply.say(HELP_TEXT, view=MenuView(a)),
         }

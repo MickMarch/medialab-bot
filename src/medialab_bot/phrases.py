@@ -48,6 +48,7 @@ class Intent(Enum):
     MESSAGES_ON = auto()
     MESSAGES_OFF = auto()
     WEBSITE = auto()
+    CHANGE_WEBSITE = auto()
     MENU = auto()
     HELP = auto()
     CANCEL = auto()
@@ -104,6 +105,8 @@ class Request:
     person: str | None = None
     media_type: MediaType | None = None
     genre: str | None = None
+    address: str | None = None
+    """The new one, in "change the link to 192.168.1.20"."""
     maybe_title: bool = False
     """A title that is exactly this message would win: the words are everyday
     ones ("Get Out"), or a typing mistake was forgiven to read a command."""
@@ -182,6 +185,15 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             "where is the? web ui|page|site|app",
             "how do i open|access|reach the? website|webpage",
             "how do i open|access|reach the? web ui|page|site|app",
+        ),
+    ),
+    (
+        Intent.CHANGE_WEBSITE,
+        (
+            "change|set|update|edit the? link|url|address",
+            "change|set|update|edit the? website|webpage|web link|url|address",
+            "change|set|update|edit the? link|url|address to|for|of the? website|webpage|site|page",
+            "change|set|update|edit the? link|url|address to|for|of the? web ui|page|site|app",
         ),
     ),
     (Intent.CANCEL, ("cancel", "never mind", "nevermind", "nvm", "forget it", "cancel that|it")),
@@ -1013,12 +1025,21 @@ def as_title(text: str) -> Request:
     return Request(Intent.FIND, text, wanted=Wanted(text=text, name=text, readings=(text,)))
 
 
+# The new address is taken as it was written: its dots matter.
+_TO_ADDRESS = re.compile(r"(?P<rest>.+?) (?:to|is|as|=) (?P<address>\S+)", re.IGNORECASE)
+
+
 def understand(text: str) -> Request:
     """What the message asks for; a title when no phrase fits."""
     text = " ".join(text.split())
     exact = _unquoted(text)
     if exact is not None:
         return as_title(exact)
+    to = _TO_ADDRESS.fullmatch(text)
+    if to is not None:
+        before = understand(to["rest"])
+        if before.intent is Intent.CHANGE_WEBSITE and before.address is None:
+            return replace(before, text=text, address=to["address"])
     everything = _words(text)
     for start in _SEARCH_WORDS:
         size = len(start.split())

@@ -67,6 +67,7 @@ src/medialab_bot/
 ├── memory.py      per person, the last list and title for 30 minutes
 ├── matching.py    finds the title a text means in a list; pure
 ├── titles.py      Title: one shape for a title from TMDB, watchlist, job or library
+├── home_address.py whether an address is one at home; the bot hands out no other
 ├── small_talk.py  the talk lines, no repeats
 ├── tally.py       messages per kind and day, for the log; never their text
 ├── config.py      AppConfig (pydantic-settings)
@@ -86,7 +87,7 @@ src/medialab_bot/
 │                  `Actions` holds them all
 ├── cogs/          notifications (the loop that delivers waiting messages and refreshes the list)
 ├── views/         base (PrivateView, Reply, Option, ActButton, PickView), menu,
-│                  follow (the Auto-download form)
+│                  follow (the Auto-download form), form (one line to fill in, in a window)
 └── embeds.py      embed builders
 
 tests/
