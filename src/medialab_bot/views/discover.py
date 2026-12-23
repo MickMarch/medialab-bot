@@ -112,6 +112,7 @@ class TitleActionView(discord.ui.View):
         self._item = item
         self._results_per_resolution = results_per_resolution
         self._on_watchlist = on_watchlist
+        self._is_changing = False
 
         self.download_button: discord.ui.Button = discord.ui.Button(
             label=DOWNLOAD_LABEL, style=discord.ButtonStyle.primary
@@ -166,8 +167,12 @@ class TitleActionView(discord.ui.View):
             overview=item.overview,
         )
         # The gateway starts only a title that is on the list.
-        if await self._client.add_to_watchlist(item.media_type, item.tmdb_id, request) is None:
+        added = await self._client.add_to_watchlist(item.media_type, item.tmdb_id, request)
+        if added is None:
             return False
+        # The message may be old: what was started since keeps its options.
+        if added.kind is WatchlistKind.FOLLOWING:
+            return True
         started = await self._client.follow(
             item.media_type, item.tmdb_id, _ONE_TAP[item.media_type]
         )
@@ -178,15 +183,25 @@ class TitleActionView(discord.ui.View):
 
     async def _on_toggle_follow(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
+        # A second press while the first one runs would undo it.
+        if self._is_changing:
+            return
+        self._is_changing = True
+        try:
+            await self._change(interaction, start=not self._on_watchlist)
+        finally:
+            self._is_changing = False
+
+    async def _change(self, interaction: discord.Interaction, *, start: bool) -> None:
         item = self._item
-        if self._on_watchlist:
-            ok = await self._client.remove_from_watchlist(item.media_type, item.tmdb_id)
-        else:
+        if start:
             ok = await self._start()
+        else:
+            ok = await self._client.remove_from_watchlist(item.media_type, item.tmdb_id)
         if not ok:
             await interaction.followup.send(_WATCHLIST_ERROR, ephemeral=True)
             return
-        self._on_watchlist = not self._on_watchlist
+        self._on_watchlist = start
         self._render_buttons()
         await interaction.edit_original_response(view=self)
 

@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -452,6 +453,39 @@ async def test_stop_takes_the_title_off_the_list(mock_client, removed, label):
     mock_client.remove_from_watchlist.assert_awaited_once_with(MediaType.SHOW, 1)
     assert view.follow_button.label == label
     assert interaction.followup.send.await_count == (0 if removed else 1)
+
+
+@pytest.mark.asyncio
+async def test_one_tap_keeps_a_title_that_was_started_since(mock_client):
+    mock_client.add_to_watchlist = AsyncMock(return_value=_followed(1))
+    mock_client.follow = AsyncMock()
+    mock_client.remove_from_watchlist = AsyncMock()
+    view = _action_view(mock_client, _item(media_type=MediaType.SHOW))
+
+    await view.follow_button.callback(make_interaction())
+
+    mock_client.follow.assert_not_awaited()
+    mock_client.remove_from_watchlist.assert_not_awaited()
+    assert view.follow_button.label == UNFOLLOW_LABEL
+
+
+@pytest.mark.asyncio
+async def test_a_double_press_counts_once(mock_client):
+    mock_client.add_to_watchlist = AsyncMock(return_value=_saved())
+
+    async def follow(*_args):
+        await asyncio.sleep(0)
+        return _saved()
+
+    mock_client.follow = AsyncMock(side_effect=follow)
+    mock_client.remove_from_watchlist = AsyncMock(return_value=True)
+    view = _action_view(mock_client, _item())
+
+    await asyncio.gather(*(view.follow_button.callback(make_interaction()) for _ in range(2)))
+
+    mock_client.follow.assert_awaited_once()
+    mock_client.remove_from_watchlist.assert_not_awaited()
+    assert view.follow_button.label == UNFOLLOW_LABEL
 
 
 # --- title actions: download ---
