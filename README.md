@@ -85,10 +85,13 @@ Popular, Watchlist, Library, Downloads, Jobs, Storage, Stop seeding, Delete,
 Messages on/off and Website. The menu works for good, also after a restart. Other
 buttons stop working after an hour or a restart; write again or open the menu.
 
-**Website** (or `link`) answers with the gateway's setting `web_address`, which
-someone writes down once in the web UI under Settings.
+**Website** (or `link`) answers with the gateway's setting `web_address`. **Change
+address** below it opens a form, and `change the link to 192.168.1.20` asks before
+it saves. Both take only an address at home (a private network, or a name like
+`gamingpc.local`), so nobody can lead the others to a page elsewhere. It is the
+one setting the bot can change.
 
-Tidy names, Clean up, Settings and approving people are in the web UI only.
+Tidy names, Clean up, the other settings and approving people are in the web UI only.
 
 ## Gateway routes
 
@@ -101,7 +104,7 @@ Tidy names, Clean up, Settings and approving people are in the web UI only.
 | Jobs | `GET /jobs`, `POST /jobs/{id}/retry`, `dismiss` and `redo`, `GET /transfers`, `POST /transfers/stop-seeding` |
 | Library | `GET /library`, `GET /library/{item}/files`, `POST /library/deletion-plan`, `POST /library/delete`, `GET /storage` |
 | Messages and people | `PUT` and `DELETE /notices/recipients/{id}`, `PUT /bot/people/{id}` |
-| Website | `GET /settings` |
+| Website | `GET /settings`, `PUT /settings/medialab-orchestrator/web_address` |
 
 All routes are under `/api/v1` on the orchestrator. A `429` (rate limit) is answered
 with "try again in a moment". Startup logs the gateway's

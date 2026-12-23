@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The address of the web UI can be changed from Discord, with **Change address** under `link` or by writing "change the link to 192.168.1.20". Only addresses at home are taken (MickMarch/medialab#230).
+
 ## [2.23.0] - 2026-12-23
 
 ### Added
