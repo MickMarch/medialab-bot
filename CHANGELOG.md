@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-23
+
 ### Added
 
 - The bot understands plain phrases such as `download dune`, `what's downloading` and `pause the bear`, and remembers the last list and title for 30 minutes. Writing never starts, stops or deletes anything; a button does (MickMarch/medialab#210).
