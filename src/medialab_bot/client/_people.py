@@ -1,6 +1,11 @@
+import asyncio
+import logging
+
 from medialab_contracts import API_PREFIX, BotPeopleResponse, BotPerson, BotPersonSeenRequest
 
 from medialab_bot.client._base import _BaseClient
+
+logger = logging.getLogger(__name__)
 
 _PEOPLE_PATH = f"{API_PREFIX}/bot/people"
 # Discord gives up on a button press after three seconds, and this is asked first.
@@ -13,9 +18,13 @@ class _PeopleMixin(_BaseClient):
         return self._parse(BotPeopleResponse, data)
 
     async def note_bot_person(self, user_id: int, names: BotPersonSeenRequest) -> BotPerson | None:
-        data = await self._put(
-            f"{_PEOPLE_PATH}/{user_id}",
-            json=names.model_dump(mode="json"),
-            timeout=_ANSWER_WITHIN_SECONDS,
-        )
+        try:
+            # The HTTP client's own timeout counts connecting and reading apart.
+            async with asyncio.timeout(_ANSWER_WITHIN_SECONDS):
+                data = await self._put(
+                    f"{_PEOPLE_PATH}/{user_id}", json=names.model_dump(mode="json")
+                )
+        except TimeoutError:
+            logger.warning("The gateway took too long to say who may use the bot")
+            return None
         return self._parse(BotPerson, data)

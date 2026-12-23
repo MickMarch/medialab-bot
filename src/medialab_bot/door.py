@@ -3,6 +3,7 @@
 Every message and every button press passes here before anything else happens.
 """
 
+import asyncio
 import logging
 
 import discord
@@ -23,6 +24,7 @@ class Door:
         # The last list the gateway gave, for when it does not answer. Empty
         # until it has answered once, so nobody gets in on a guess.
         self._approved: set[int] = set()
+        self._asking: dict[int, asyncio.Task[bool]] = {}
 
     async def refresh(self) -> None:
         response = await self._client.get_bot_people()
@@ -38,6 +40,15 @@ class Door:
         was just brushed off is not worth another question."""
         if user.id not in self._approved and self._brush_off.is_resting(user.id):
             return False
+        # Messages that arrive together share one question.
+        asking = self._asking.get(user.id)
+        if asking is None:
+            asking = asyncio.create_task(self._ask(user))
+            self._asking[user.id] = asking
+            asking.add_done_callback(lambda _: self._asking.pop(user.id, None))
+        return await asyncio.shield(asking)
+
+    async def _ask(self, user: Person) -> bool:
         person = await self._client.note_bot_person(
             user.id,
             BotPersonSeenRequest(

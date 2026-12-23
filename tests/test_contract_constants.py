@@ -1,5 +1,6 @@
 """The client builds every gateway path from the shared prefix and sends the shared header."""
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -47,6 +48,23 @@ async def test_post_paths_are_built_from_the_shared_prefix(client, call, expecte
     client._post = AsyncMock(return_value=None)
     await call(client)
     assert client._post.call_args.args[0] == f"{API_PREFIX}{expected}"
+
+
+async def test_a_slow_answer_about_a_person_counts_as_none(client, mocker) -> None:
+    mocker.patch("medialab_bot.client._people._ANSWER_WITHIN_SECONDS", 0.01)
+
+    async def answer_late(*_, **__) -> dict:
+        await asyncio.sleep(0.5)
+        return {
+            "discord_user_id": "7",
+            "username": "mick",
+            "display_name": "Mick",
+            "state": "approved",
+        }
+
+    client._put = answer_late
+    names = BotPersonSeenRequest(username="mick", display_name="Mick")
+    assert await client.note_bot_person(7, names) is None
 
 
 async def test_the_person_path_is_built_from_the_shared_prefix(client) -> None:

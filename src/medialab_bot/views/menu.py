@@ -91,6 +91,7 @@ def _menu_choices(actions: "Actions") -> list[Choice]:
                     ("Downloading", list_jobs("DOWNLOADING")),
                     ("Need attention", list_jobs("NEEDS_ATTENTION")),
                     ("Failed", list_jobs("FAILED")),
+                    ("Done", list_jobs("DONE")),
                 ],
             ),
         ),

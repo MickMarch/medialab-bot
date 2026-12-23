@@ -50,9 +50,16 @@ class MedialabBot(commands.Bot):
     async def _remove_commands(self) -> None:
         """Discord lists registered commands to everyone who shares a server
         with the bot, so there must be none, here or in private messages."""
-        await self.tree.sync()
-        await self.tree.sync(guild=discord.Object(id=self._config.discord_guild_id))
-        logger.info("No commands are registered with Discord")
+        for guild in (None, discord.Object(id=self._config.discord_guild_id)):
+            try:
+                await self.tree.sync(guild=guild)
+            except discord.HTTPException as error:
+                # Private messages work regardless, so this must not stop the bot.
+                logger.error(
+                    "Old commands may still be visible in Discord, could not remove them (%s): %s",
+                    "server" if guild else "everywhere",
+                    error,
+                )
 
     async def on_message(self, message: discord.Message, /) -> None:
         await self._conversation.handle(message, self.user)

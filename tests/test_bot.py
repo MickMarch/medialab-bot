@@ -2,6 +2,7 @@
 
 from unittest.mock import AsyncMock, MagicMock
 
+import discord
 import pytest
 
 from medialab_bot.bot import MedialabBot
@@ -42,6 +43,15 @@ async def test_no_commands_exist_and_old_ones_are_removed(bot, mocker) -> None:
     assert len(bot.persistent_views) == 2
 
 
+async def test_a_failed_removal_of_old_commands_does_not_stop_the_bot(bot, mocker, caplog) -> None:
+    refused = discord.Forbidden(MagicMock(status=403), "Missing Access")
+    sync = mocker.patch.object(bot.tree, "sync", AsyncMock(side_effect=refused))
+    mocker.patch.object(bot, "add_cog", AsyncMock())
+    await bot.setup_hook()
+    assert sync.await_count == 2
+    assert "may still be visible" in caplog.text
+
+
 async def test_a_message_never_reaches_a_text_command(bot, mocker) -> None:
     handle = mocker.patch.object(bot._conversation, "handle", AsyncMock())
     process = mocker.patch.object(bot, "process_commands", AsyncMock())
@@ -62,7 +72,7 @@ async def test_the_menu_has_every_button(bot) -> None:
     [
         ("Popular", ["Movies", "Shows"]),
         ("Watchlist", ["Movies", "Shows", "Both"]),
-        ("Jobs", ["Latest", "Downloading", "Need attention", "Failed"]),
+        ("Jobs", ["Latest", "Downloading", "Need attention", "Failed", "Done"]),
         ("Messages on/off", ["On", "Off"]),
     ],
 )

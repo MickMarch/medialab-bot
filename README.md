@@ -64,7 +64,7 @@ When the gateway does not answer, the last list it gave counts.
 | Popular | Movies or shows, then trending titles (top `SELECT_MAX_RESULTS`), optionally one genre. Pick one to see its poster and overview, then **Download**, or **Auto-download** / **Stop auto-download** (one tap with the defaults: new episodes only for a show, the home release for a movie, at 1080p). | `GET /discover/{movie\|show}`, `GET /discover/{movie\|show}/genres`, `PUT /watchlist/{movie\|show}/{id}`, `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow` |
 | Watchlist | Everything that downloads automatically: movies, shows or both. Other controls are web only. | `GET /watchlist` and the routes above |
 | Downloads | Live transfers merged with pipeline job rows. | `GET /transfers` |
-| Jobs | Latest, downloading, needing attention or failed. Retry and Dismiss for the last two. | `GET /jobs`, `POST /jobs/{id}/retry`, `POST /jobs/{id}/dismiss` |
+| Jobs | Latest, downloading, needing attention, failed or done. Retry and Dismiss for those that failed or need attention. | `GET /jobs`, `POST /jobs/{id}/retry`, `POST /jobs/{id}/dismiss` |
 | Storage | Disk usage. | `GET /storage` |
 | Stop seeding | Pause every completed (seeding) torrent; downloads untouched. | `POST /transfers/stop-seeding` |
 | Delete | Undo a download at any stage. Pick it, review the exact paths, press the red Delete button (60 s). Nothing is touched before that button. | `GET /jobs`, `GET /jobs/{id}/deletion-plan`, `DELETE /jobs/{id}` |

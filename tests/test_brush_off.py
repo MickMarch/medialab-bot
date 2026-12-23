@@ -11,7 +11,9 @@ LONGEST_LINE = 200
 GIVEAWAYS = (
     r"media|movie|film|\bshows?\b|series|episode|watch|stream|download|torrent|server|jellyfin"
     r"|plex|search|librar|title|access|approv|permi|allow|authori|invit|\blists?\b|owner|admin"
-    r"|command|menu|button"
+    r"|command|menu|button|people i\b|stranger|friends? only|i was told"
+    # Or remarks on who someone is.
+    r"|adult|\bkids?\b|child"
 )
 
 

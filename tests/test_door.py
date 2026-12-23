@@ -1,5 +1,6 @@
 """Who gets in: the gateway decides, the last list helps when it is away."""
 
+import asyncio
 import importlib
 import pkgutil
 from types import SimpleNamespace
@@ -88,6 +89,18 @@ async def test_a_flood_from_a_stranger_does_not_reach_the_gateway(door, client) 
         if not await door.is_approved(_user()):
             door.brush_off(_user())
     client.note_bot_person.assert_awaited_once()
+
+
+async def test_messages_that_arrive_together_ask_once(door, client) -> None:
+    async def answer(*_) -> BotPerson:
+        await asyncio.sleep(0.01)
+        return _person(BotPersonState.APPROVED)
+
+    client.note_bot_person.side_effect = answer
+    assert all(await asyncio.gather(*(door.is_approved(_user()) for _ in range(30))))
+    client.note_bot_person.assert_awaited_once()
+    assert await door.is_approved(_user())
+    assert client.note_bot_person.await_count == 2
 
 
 async def test_a_second_press_by_a_stranger_is_answered_silently(door, client) -> None:

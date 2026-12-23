@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- Every slash command, because Discord shows them to everyone who shares a server with the bot. The menu replaces them, except `/settings`, which is in the web UI (MickMarch/medialab#213).
+- Every slash command, because Discord shows them to everyone who shares a server with the bot. The menu replaces them, except `/settings` and the rarer job filters, which are in the web UI (MickMarch/medialab#213).
 
 ## [2.21.0] - 2026-12-22
 
