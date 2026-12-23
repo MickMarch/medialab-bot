@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-23
+
 ### Added
 
 - Only people approved in the web UI can use the bot, and only in a private message. Everyone else gets one of about 100 rude lines that give nothing away (MickMarch/medialab#213).
