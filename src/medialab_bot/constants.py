@@ -9,12 +9,14 @@ DISCORD_AUTOCOMPLETE_MAX_CHOICES = 25
 # retry may succeed. Every other code keeps the generic message.
 SOURCE_UNREACHABLE_CODE = "SOURCE_UNREACHABLE"
 TMDB_UNAVAILABLE_CODE = "TMDB_UNAVAILABLE"
+# The movie is in the library already: the user keeps both or replaces it.
+COPY_IN_LIBRARY_CODE = "COPY_IN_LIBRARY"
 RETRYABLE_ERROR_CODES = frozenset({SOURCE_UNREACHABLE_CODE, TMDB_UNAVAILABLE_CODE})
 
 IN_LIBRARY_MARKER = "in Jellyfin"
-SAVED_MARKER = "saved"
-FOLLOWING_MARKER = "following"
+PAUSED_MARKER = "paused"
+AUTO_MARKER = "auto"
 WATCHLIST_MARKERS = {
-    WatchlistKind.SAVED: SAVED_MARKER,
-    WatchlistKind.FOLLOWING: FOLLOWING_MARKER,
+    WatchlistKind.SAVED: PAUSED_MARKER,
+    WatchlistKind.FOLLOWING: AUTO_MARKER,
 }

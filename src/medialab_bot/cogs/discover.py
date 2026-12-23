@@ -3,7 +3,7 @@ from collections.abc import Sequence
 import discord
 from discord import app_commands
 from discord.ext import commands
-from medialab_contracts import MediaType, WatchlistKind
+from medialab_contracts import MediaType
 
 from medialab_bot.client import OrchestratorClient
 from medialab_bot.config import AppConfig
@@ -11,7 +11,7 @@ from medialab_bot.constants import DISCORD_AUTOCOMPLETE_MAX_CHOICES
 from medialab_bot.embeds import title_list_embed
 from medialab_bot.views.discover import ListedTitle, TitlePickView, list_line
 
-# Discord option name of /popular's media type; autocomplete reads it from the namespace.
+# Discord option name of the media type; /popular's autocomplete reads it from the namespace.
 TYPE_OPTION = "type"
 DEFAULT_AUTOCOMPLETE_TYPE = MediaType.MOVIE
 _TYPE_LABELS = {MediaType.MOVIE: "Movies", MediaType.SHOW: "Shows"}
@@ -19,14 +19,10 @@ _TYPE_CHOICES = [
     app_commands.Choice(name=label, value=media_type.value)
     for media_type, label in _TYPE_LABELS.items()
 ]
-_KIND_LABELS = {WatchlistKind.SAVED: "Saved", WatchlistKind.FOLLOWING: "Following"}
-_KIND_CHOICES = [
-    app_commands.Choice(name=label, value=kind.value) for kind, label in _KIND_LABELS.items()
-]
 _UNAVAILABLE = "Could not reach the title catalogue right now. Please try again in a moment."
 _WATCHLIST_UNAVAILABLE = "Could not load the watchlist right now. Please try again in a moment."
 _NO_TITLES = "No titles found for that choice."
-_EMPTY_WATCHLIST = "The watchlist is empty. Save titles from `/popular` or `/search`."
+_EMPTY_WATCHLIST = "The watchlist is empty. Pick a title from `/popular` and press Auto-download."
 _WATCHLIST_HEADING = "Watchlist"
 
 
@@ -92,15 +88,18 @@ class DiscoverCog(commands.Cog):
             if needle in genre.name.casefold()
         ][:DISCORD_AUTOCOMPLETE_MAX_CHOICES]
 
-    @app_commands.command(name="watchlist", description="Saved titles and followed shows")
-    @app_commands.describe(kind="Only saved titles, or only followed shows")
-    @app_commands.choices(kind=_KIND_CHOICES)
+    @app_commands.command(name="watchlist", description="Titles that download automatically")
+    @app_commands.rename(media_type=TYPE_OPTION)
+    @app_commands.describe(media_type="Only movies, or only shows")
+    @app_commands.choices(media_type=_TYPE_CHOICES)
     async def watchlist(
-        self, interaction: discord.Interaction, kind: app_commands.Choice[str] | None = None
+        self,
+        interaction: discord.Interaction,
+        media_type: app_commands.Choice[str] | None = None,
     ) -> None:
         await interaction.response.defer(ephemeral=True)
-        chosen = WatchlistKind(kind.value) if kind is not None else None
-        response = await self._client.list_watchlist(kind=chosen)
+        chosen = MediaType(media_type.value) if media_type is not None else None
+        response = await self._client.list_watchlist(media_type=chosen)
         if response is None:
             await interaction.followup.send(_WATCHLIST_UNAVAILABLE, ephemeral=True)
             return
@@ -110,6 +109,6 @@ class DiscoverCog(commands.Cog):
         heading = (
             _WATCHLIST_HEADING
             if chosen is None
-            else f"{_WATCHLIST_HEADING}: {_KIND_LABELS[chosen]}"
+            else f"{_WATCHLIST_HEADING}: {_TYPE_LABELS[chosen]}"
         )
         await self._send_list(interaction, heading, response.items)

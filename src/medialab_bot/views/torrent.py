@@ -1,8 +1,9 @@
 import discord
-from medialab_contracts import MediaType
+from medialab_contracts import ExistingCopy, MediaType
 
 from medialab_bot.client import OrchestratorClient
 from medialab_bot.constants import (
+    COPY_IN_LIBRARY_CODE,
     DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH,
     RETRYABLE_ERROR_CODES,
 )
@@ -101,6 +102,33 @@ VPN_NOT_BOUND_MESSAGE = (
 )
 
 
+KEEP_BOTH_LABEL = "Keep both"
+REPLACE_LABEL = "Replace"
+
+
+class CopyChoiceView(discord.ui.View):
+    """The movie is in the library already: keep both, or replace the old copy."""
+
+    def __init__(self, menu: "TorrentSelectMenu", result: TorrentResult) -> None:
+        super().__init__()
+        self._menu = menu
+        self._result = result
+
+    async def _answer(self, interaction: discord.Interaction, existing: ExistingCopy) -> None:
+        # One answer per question: a second press would start a second download.
+        self.stop()
+        await interaction.response.edit_message(view=None)
+        await self._menu.submit(interaction, self._result, existing)
+
+    @discord.ui.button(label=KEEP_BOTH_LABEL, style=discord.ButtonStyle.primary)
+    async def keep(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await self._answer(interaction, ExistingCopy.KEEP)
+
+    @discord.ui.button(label=REPLACE_LABEL, style=discord.ButtonStyle.danger)
+    async def replace(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await self._answer(interaction, ExistingCopy.REPLACE)
+
+
 class TorrentSelectMenu(discord.ui.View):
     def __init__(
         self,
@@ -164,6 +192,14 @@ class TorrentSelectMenu(discord.ui.View):
             return
 
         await interaction.response.defer(ephemeral=True)
+        await self.submit(interaction, result)
+
+    async def submit(
+        self,
+        interaction: discord.Interaction,
+        result: TorrentResult,
+        existing: ExistingCopy = ExistingCopy.ASK,
+    ) -> None:
         response = await self._client.download(
             result.file_url,
             self._media_type,
@@ -171,7 +207,13 @@ class TorrentSelectMenu(discord.ui.View):
             result.file_name,
             season=self._season,
             episode=self._episode,
+            existing=existing,
         )
+        if isinstance(response, GatewayError) and response.code == COPY_IN_LIBRARY_CODE:
+            await interaction.followup.send(
+                response.detail, view=CopyChoiceView(self, result), ephemeral=True
+            )
+            return
         if not isinstance(response, DownloadResponse):
             await interaction.followup.send(await self._failure_message(response), ephemeral=True)
             return

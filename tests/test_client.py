@@ -12,6 +12,7 @@ from medialab_contracts import (
     FollowStartMode,
     GenresResponse,
     MediaType,
+    MovieFollowRequest,
     NoticeOutcome,
     NoticeResult,
     WatchlistAddRequest,
@@ -199,6 +200,7 @@ async def test_download_sends_media_type_and_tmdb_id(client):
         "media_type": "show",
         "tmdb_id": 1396,
         "release_name": "",
+        "existing": "ask",
     }
     assert "save_path" not in body
 
@@ -519,12 +521,12 @@ async def test_list_watchlist_filters_by_media_type(client):
 
 
 @pytest.mark.asyncio
-async def test_list_watchlist_filters_by_kind(client):
+async def test_list_watchlist_filters_by_type(client):
     with patch.object(
         client._http, "get", new=AsyncMock(return_value=_mock_response(200, {"items": []}))
     ) as mock_get:
-        await client.list_watchlist(kind=WatchlistKind.FOLLOWING)
-    assert mock_get.call_args.kwargs["params"] == {"kind": "following"}
+        await client.list_watchlist(media_type=MediaType.SHOW)
+    assert mock_get.call_args.kwargs["params"] == {"media_type": "show"}
 
 
 @pytest.mark.asyncio
@@ -591,12 +593,12 @@ _FOLLOWED_ITEM = {
 
 
 @pytest.mark.asyncio
-async def test_follow_show_puts_request_body(client):
+async def test_follow_puts_request_body(client):
     body = FollowRequest(start=FollowStart(mode=FollowStartMode.NEW_ONLY))
     with patch.object(
         client._http, "put", new=AsyncMock(return_value=_mock_response(200, _FOLLOWED_ITEM))
     ) as mock_put:
-        item = await client.follow_show(7, body)
+        item = await client.follow(MediaType.SHOW, 7, body)
     assert mock_put.call_args.args[0].endswith("/watchlist/show/7/follow")
     assert mock_put.call_args.kwargs["json"] == body.model_dump(mode="json")
     assert isinstance(item, WatchlistItem)
@@ -604,25 +606,18 @@ async def test_follow_show_puts_request_body(client):
 
 
 @pytest.mark.asyncio
-async def test_follow_show_returns_none_on_error(client):
+async def test_follow_returns_none_on_error(client):
     body = FollowRequest(start=FollowStart(mode=FollowStartMode.NEW_ONLY))
     with patch.object(client._http, "put", new=AsyncMock(return_value=_mock_response(404))):
-        assert await client.follow_show(7, body) is None
+        assert await client.follow(MediaType.SHOW, 7, body) is None
 
 
-@pytest.mark.asyncio
-async def test_unfollow_show_true_on_204(client):
-    with patch.object(
-        client._http, "delete", new=AsyncMock(return_value=_mock_response(204))
-    ) as mock_delete:
-        assert await client.unfollow_show(7) is True
-    assert mock_delete.call_args.args[0].endswith("/watchlist/show/7/follow")
-
-
-@pytest.mark.asyncio
-async def test_unfollow_show_false_on_error(client):
-    with patch.object(client._http, "delete", new=AsyncMock(return_value=_mock_response(500))):
-        assert await client.unfollow_show(7) is False
+async def test_follow_a_movie_uses_the_movie_route(client):
+    body = MovieFollowRequest()
+    client._http.put = AsyncMock(return_value=_mock_response(200, _WATCHLIST_ITEM))
+    await client.follow(MediaType.MOVIE, 7, body)
+    assert client._http.put.call_args.args[0].endswith("/watchlist/movie/7/follow")
+    assert client._http.put.call_args.kwargs["json"] == {"quality": "home", "resolution": "1080p"}
 
 
 async def test_report_credential_posts_the_state_and_expects_no_content(client):
