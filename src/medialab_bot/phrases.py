@@ -191,6 +191,7 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
         Intent.CHANGE_WEBSITE,
         (
             "change|set|update|edit the? link|url|address",
+            "change|set|update|edit the? web address",
             "change|set|update|edit the? website|webpage|web link|url|address",
             "change|set|update|edit the? link|url|address to|for|of the? website|webpage|site|page",
             "change|set|update|edit the? link|url|address to|for|of the? web ui|page|site|app",
@@ -1026,7 +1027,11 @@ def as_title(text: str) -> Request:
 
 
 # The new address is taken as it was written: its dots matter.
-_TO_ADDRESS = re.compile(r"(?P<rest>.+?) (?:to|is|as|=) (?P<address>\S+)", re.IGNORECASE)
+_TO_ADDRESS = re.compile(
+    r"(?P<rest>.+?) (?:to|is|as|=) (?P<address>\S+)(?: (?:please|pls|plz|thanks|thank you))?\W*",
+    re.IGNORECASE,
+)
+_AROUND_ADDRESS = "<>\"'`.,!?"
 
 
 def understand(text: str) -> Request:
@@ -1037,9 +1042,9 @@ def understand(text: str) -> Request:
         return as_title(exact)
     to = _TO_ADDRESS.fullmatch(text)
     if to is not None:
-        before = understand(to["rest"])
+        before = understand(to["rest"].replace("_", " "))
         if before.intent is Intent.CHANGE_WEBSITE and before.address is None:
-            return replace(before, text=text, address=to["address"])
+            return replace(before, text=text, address=to["address"].strip(_AROUND_ADDRESS))
     everything = _words(text)
     for start in _SEARCH_WORDS:
         size = len(start.split())

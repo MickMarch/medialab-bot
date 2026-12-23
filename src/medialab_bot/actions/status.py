@@ -28,7 +28,8 @@ NOT_AT_HOME_MESSAGE = (
     "Another address can only be set on the web page, in Settings."
 )
 NOT_SAVED_MESSAGE = (
-    "medialab did not take that address, so nothing was changed. Write it like `192.168.1.20`."
+    "medialab did not answer, or did not take that address. Write `link` to see what is set, "
+    "and try again with one like `192.168.1.20`."
 )
 _CHANGE_QUESTION = "Give everyone `{address}` as the address of the web page?"
 _CHANGE_LABEL = "Change address"

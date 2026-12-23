@@ -69,7 +69,7 @@ async def test_refused_by_the_gateway(mock_client, mick) -> None:
     mock_client.set_setting.return_value = None
     await mick.write("link")
     await mick.press("Change address")
-    assert "nothing was changed" in (await mick.fill("192.168.1.20")).text
+    assert "did not answer, or did not take" in (await mick.fill("192.168.1.20")).text
 
 
 async def test_a_stranger_cannot_send_the_form(mick) -> None:
@@ -94,6 +94,12 @@ async def test_a_form_that_fails_says_so(mick, caplog) -> None:
         ("change the link to 192.168.1.20", "192.168.1.20"),
         ("Set the address of the website to http://192.168.1.20:8081", "http://192.168.1.20:8081"),
         ("please update the web link to GamingPC.local", "GamingPC.local"),
+        ("can you change the link to 192.168.1.20?", "192.168.1.20"),
+        ("change the link to 192.168.1.20.", "192.168.1.20"),
+        ("change the link to <http://192.168.1.20:8081>", "http://192.168.1.20:8081"),
+        ("change the link to 192.168.1.20 please", "192.168.1.20"),
+        ("change web_address to 192.168.1.20", "192.168.1.20"),
+        ("set the web address to `192.168.1.20`", "192.168.1.20"),
         ("change the address", None),
     ],
 )
