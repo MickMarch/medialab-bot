@@ -1,10 +1,10 @@
 from unittest.mock import AsyncMock
 
 import pytest
-from medialab_contracts import MediaType, PosterSize, WatchlistKind, poster_url
+from medialab_contracts import ExistingCopy, MediaType, PosterSize, WatchlistKind, poster_url
 
 from medialab_bot.cogs.search import SearchCog
-from medialab_bot.constants import FOLLOWING_MARKER, IN_LIBRARY_MARKER, SAVED_MARKER
+from medialab_bot.constants import AUTO_MARKER, IN_LIBRARY_MARKER, PAUSED_MARKER
 from medialab_bot.schemas.downloads import DownloadResponse
 from medialab_bot.schemas.errors import GatewayError
 from medialab_bot.schemas.jobs import JobView
@@ -529,14 +529,14 @@ def test_tmdb_select_description_marks_watchlist_kind_and_in_library(mock_client
     plain, kept, owned, tracked = (
         o.description or "" for o in _tmdb_view(results, mock_client, mock_config).select.options
     )
-    assert SAVED_MARKER not in plain
+    assert PAUSED_MARKER not in plain
     assert IN_LIBRARY_MARKER not in plain
-    assert SAVED_MARKER in kept
+    assert PAUSED_MARKER in kept
     assert IN_LIBRARY_MARKER not in kept
     assert IN_LIBRARY_MARKER in owned
-    assert SAVED_MARKER not in owned
-    assert FOLLOWING_MARKER in tracked
-    assert SAVED_MARKER not in tracked
+    assert PAUSED_MARKER not in owned
+    assert AUTO_MARKER in tracked
+    assert PAUSED_MARKER not in tracked
 
 
 def test_tmdb_select_description_falls_back_to_saved_without_kind(mock_client, mock_config):
@@ -544,7 +544,7 @@ def test_tmdb_select_description_falls_back_to_saved_without_kind(mock_client, m
     (kept,) = (
         o.description or "" for o in _tmdb_view(results, mock_client, mock_config).select.options
     )
-    assert SAVED_MARKER in kept
+    assert PAUSED_MARKER in kept
 
 
 def test_tmdb_result_markers_default_false():
@@ -638,3 +638,35 @@ async def test_torrent_select_keeps_the_generic_error_when_vpn_is_bound(mock_cli
     message = interaction.followup.send.call_args.args[0]
     assert "VPN" not in message
     assert "try again" in message.lower()
+
+
+# --- the movie is in the library already ---
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("button", "answer"), [("keep", ExistingCopy.KEEP), ("replace", ExistingCopy.REPLACE)]
+)
+async def test_a_copy_in_the_library_asks_then_downloads(mock_client, mock_config, button, answer):
+    groups = {"1080p": [_make_torrent_result(magnet="magnet:?xt=urn:btih:abc")]}
+    refusal = GatewayError(status_code=409, code="COPY_IN_LIBRARY", detail="Dune is there: 720p.")
+    mock_client.download = AsyncMock(
+        side_effect=[refusal, DownloadResponse(status="success", job=_JOB)]
+    )
+    view = _torrent_view(groups, mock_client, mock_config)
+    interaction = make_interaction()
+    interaction.configure_mock(data={"values": ["1080p:0"]})
+
+    await view.select.callback(interaction)
+
+    assert interaction.followup.send.await_args.args[0] == refusal.detail
+    choice = interaction.followup.send.await_args.kwargs["view"]
+    assert mock_client.download.await_args.kwargs["existing"] is ExistingCopy.ASK
+
+    pressed = make_interaction()
+    await getattr(choice, button).callback(pressed)
+
+    assert mock_client.download.await_args.kwargs["existing"] is answer
+    assert choice.is_finished()
+    pressed.response.edit_message.assert_awaited_once_with(view=None)
+    assert "Download started" in pressed.followup.send.await_args.args[0]

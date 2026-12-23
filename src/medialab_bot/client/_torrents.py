@@ -1,4 +1,4 @@
-from medialab_contracts import API_PREFIX, MediaType
+from medialab_contracts import API_PREFIX, ExistingCopy, MediaType
 
 from medialab_bot.client._base import _BaseClient
 from medialab_bot.schemas.downloads import DownloadResponse
@@ -40,6 +40,7 @@ class _TorrentsMixin(_BaseClient):
         *,
         season: int | None = None,
         episode: int | None = None,
+        existing: ExistingCopy = ExistingCopy.ASK,
     ) -> DownloadResponse | GatewayError | None:
         # source_url is whatever the picked result carried - a magnet or an http
         # .torrent URL. The gateway resolves placement and fans out; it requires
@@ -50,6 +51,7 @@ class _TorrentsMixin(_BaseClient):
             "media_type": media_type.value,
             "tmdb_id": tmdb_id,
             "release_name": release_name,
+            "existing": existing.value,
         }
         if season is not None:
             body["season"] = season

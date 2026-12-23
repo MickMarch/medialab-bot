@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Auto-download** for movies as well as shows, one tap with the defaults, and **Stop auto-download** (MickMarch/medialab#205).
+- Downloading a movie that is in the library already asks **Keep both** or **Replace** (MickMarch/medialab#205).
+
+### Changed
+
+- Save and Follow are one button. `/watchlist` lists everything that downloads automatically and filters by type instead of kind (MickMarch/medialab#205).
+
 ## [2.20.0] - 2026-12-22
 
 ### Added

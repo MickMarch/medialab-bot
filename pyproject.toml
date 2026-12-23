@@ -77,7 +77,7 @@ disable_error_code = [
 ]
 
 [tool.uv.sources]
-medialab-contracts = { git = "https://github.com/MickMarch/medialab-contracts", rev = "v2.3.0" }
+medialab-contracts = { git = "https://github.com/MickMarch/medialab-contracts", rev = "v2.7.0" }
 
 [dependency-groups]
 dev = [

@@ -1,8 +1,8 @@
-"""/popular and /watchlist: pick a title, then Download, Save / Unsave, or Follow / Unfollow.
+"""/popular and /watchlist: pick a title, then Download or Auto-download.
 
-Download hands off to the same scope pickers and torrent search as /search. Follow is
-one tap: new episodes only at the default resolution. Every other follow control lives
-in the web UI.
+Download hands off to the same scope pickers and torrent search as /search.
+Auto-download is one tap with the defaults: a show's new episodes only, a movie's
+home release, both at the default resolution. Every other control lives in the web UI.
 """
 
 from collections.abc import Sequence
@@ -15,6 +15,7 @@ from medialab_contracts import (
     FollowStart,
     FollowStartMode,
     MediaType,
+    MovieFollowRequest,
     WatchlistAddRequest,
     WatchlistItem,
     WatchlistKind,
@@ -25,6 +26,7 @@ from medialab_bot.constants import (
     DISCORD_SELECT_MAX_OPTIONS,
     DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH,
     IN_LIBRARY_MARKER,
+    PAUSED_MARKER,
 )
 from medialab_bot.embeds import display_title, title_embed, watchlist_marker
 from medialab_bot.views.scope import prompt_show_scope
@@ -33,19 +35,19 @@ from medialab_bot.views.torrent import run_torrent_search
 type ListedTitle = DiscoverItem | WatchlistItem
 
 DOWNLOAD_LABEL = "Download"
-SAVE_LABEL = "Save"
-UNSAVE_LABEL = "Unsave"
-FOLLOW_LABEL = "Follow"
-UNFOLLOW_LABEL = "Unfollow"
+FOLLOW_LABEL = "Auto-download"
+UNFOLLOW_LABEL = "Stop auto-download"
 _SEPARATOR = " - "
 _VALUE_SEPARATOR = ":"
 _LAST_SUBMITTED_PREFIX = "last "
 _SELECTION_ERROR = "Something went wrong with your selection. Please try again."
 _WATCHLIST_ERROR = "Could not update the watchlist right now. Please try again."
-_FOLLOW_ERROR = "Could not update the follow right now. Please try again."
-_ONE_TAP_FOLLOW = FollowRequest(
-    start=FollowStart(mode=FollowStartMode.NEW_ONLY), resolution=DEFAULT_FOLLOW_RESOLUTION
-)
+_ONE_TAP: dict[MediaType, FollowRequest | MovieFollowRequest] = {
+    MediaType.SHOW: FollowRequest(
+        start=FollowStart(mode=FollowStartMode.NEW_ONLY), resolution=DEFAULT_FOLLOW_RESOLUTION
+    ),
+    MediaType.MOVIE: MovieFollowRequest(),
+}
 
 
 def _rating(item: ListedTitle) -> str | None:
@@ -56,9 +58,9 @@ def _is_on_watchlist(item: ListedTitle) -> bool:
     return isinstance(item, WatchlistItem) or item.on_watchlist
 
 
-def _is_following(item: ListedTitle) -> bool:
-    kind = item.kind if isinstance(item, WatchlistItem) else item.watchlist_kind
-    return kind is WatchlistKind.FOLLOWING
+def _is_paused(item: WatchlistItem) -> bool:
+    state = item.follow or item.movie
+    return item.kind is not WatchlistKind.FOLLOWING or (state is not None and state.paused)
 
 
 def _value(item: ListedTitle) -> str:
@@ -68,10 +70,8 @@ def _value(item: ListedTitle) -> str:
 def _watchlist_annotations(item: ListedTitle) -> list[str]:
     if isinstance(item, DiscoverItem):
         return [watchlist_marker(item.watchlist_kind)] if item.on_watchlist else []
-    # Every /watchlist item is saved; only a follow is worth calling out there.
-    if not _is_following(item):
-        return []
-    parts = [watchlist_marker(item.kind)]
+    # Every /watchlist item downloads by itself; only a paused one is worth calling out.
+    parts = [PAUSED_MARKER] if _is_paused(item) else []
     if item.follow is not None and item.follow.last_submitted:
         parts.append(f"{_LAST_SUBMITTED_PREFIX}{item.follow.last_submitted}")
     return parts
@@ -98,7 +98,7 @@ def _details(item: ListedTitle) -> str:
 
 
 class TitleActionView(discord.ui.View):
-    """Download, Save / Unsave and, for shows, Follow / Unfollow for one chosen title."""
+    """Download, and Auto-download or Stop auto-download, for one chosen title."""
 
     def __init__(
         self,
@@ -106,14 +106,13 @@ class TitleActionView(discord.ui.View):
         item: ListedTitle,
         results_per_resolution: int,
         on_watchlist: bool,
-        following: bool = False,
     ) -> None:
         super().__init__()
         self._client = client
         self._item = item
         self._results_per_resolution = results_per_resolution
         self._on_watchlist = on_watchlist
-        self._following = following
+        self._is_changing = False
 
         self.download_button: discord.ui.Button = discord.ui.Button(
             label=DOWNLOAD_LABEL, style=discord.ButtonStyle.primary
@@ -121,28 +120,14 @@ class TitleActionView(discord.ui.View):
         self.download_button.callback = self._on_download
         self.add_item(self.download_button)
 
-        self.save_button: discord.ui.Button = discord.ui.Button()
-        self.save_button.callback = self._on_toggle_save
-        self.add_item(self.save_button)
-
-        self.follow_button: discord.ui.Button | None = None
-        if item.media_type is MediaType.SHOW:
-            self.follow_button = discord.ui.Button()
-            self.follow_button.callback = self._on_toggle_follow
-            self.add_item(self.follow_button)
+        self.follow_button: discord.ui.Button = discord.ui.Button()
+        self.follow_button.callback = self._on_toggle_follow
+        self.add_item(self.follow_button)
 
         self._render_buttons()
 
     def _render_buttons(self) -> None:
         if self._on_watchlist:
-            self.save_button.label = UNSAVE_LABEL
-            self.save_button.style = discord.ButtonStyle.danger
-        else:
-            self.save_button.label = SAVE_LABEL
-            self.save_button.style = discord.ButtonStyle.secondary
-        if self.follow_button is None:
-            return
-        if self._following:
             self.follow_button.label = UNFOLLOW_LABEL
             self.follow_button.style = discord.ButtonStyle.danger
         else:
@@ -173,7 +158,7 @@ class TitleActionView(discord.ui.View):
             results_per_resolution=self._results_per_resolution,
         )
 
-    async def _save(self) -> bool:
+    async def _start(self) -> bool:
         item = self._item
         request = WatchlistAddRequest(
             title=item.title,
@@ -181,55 +166,44 @@ class TitleActionView(discord.ui.View):
             poster_path=item.poster_path,
             overview=item.overview,
         )
-        saved = await self._client.add_to_watchlist(item.media_type, item.tmdb_id, request)
-        self._on_watchlist = saved is not None
-        return self._on_watchlist
-
-    async def _show_buttons(self, interaction: discord.Interaction) -> None:
-        self._render_buttons()
-        await interaction.edit_original_response(view=self)
-
-    async def _on_toggle_save(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True)
-        item = self._item
-        if self._on_watchlist:
-            ok = await self._client.remove_from_watchlist(item.media_type, item.tmdb_id)
-            if ok:
-                # Removing the row drops any follow with it.
-                self._on_watchlist = False
-                self._following = False
-        else:
-            ok = await self._save()
-
-        if not ok:
-            await interaction.followup.send(_WATCHLIST_ERROR, ephemeral=True)
-            return
-        await self._show_buttons(interaction)
+        # The gateway starts only a title that is on the list.
+        added = await self._client.add_to_watchlist(item.media_type, item.tmdb_id, request)
+        if added is None:
+            return False
+        # The message may be old: what was started since keeps its options.
+        if added.kind is WatchlistKind.FOLLOWING:
+            return True
+        started = await self._client.follow(
+            item.media_type, item.tmdb_id, _ONE_TAP[item.media_type]
+        )
+        if started is None:
+            await self._client.remove_from_watchlist(item.media_type, item.tmdb_id)
+            return False
+        return True
 
     async def _on_toggle_follow(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True)
-        tmdb_id = self._item.tmdb_id
-        if self._following:
-            if not await self._client.unfollow_show(tmdb_id):
-                await interaction.followup.send(_FOLLOW_ERROR, ephemeral=True)
-                return
-            self._following = False
-            await self._show_buttons(interaction)
+        # A second press while the first one runs would undo it.
+        if self._is_changing:
             return
+        self._is_changing = True
+        try:
+            await self._change(interaction, start=not self._on_watchlist)
+        finally:
+            self._is_changing = False
 
-        # The gateway only follows a saved show, so save first when needed.
-        if not self._on_watchlist and not await self._save():
+    async def _change(self, interaction: discord.Interaction, *, start: bool) -> None:
+        item = self._item
+        if start:
+            ok = await self._start()
+        else:
+            ok = await self._client.remove_from_watchlist(item.media_type, item.tmdb_id)
+        if not ok:
             await interaction.followup.send(_WATCHLIST_ERROR, ephemeral=True)
             return
-        followed = await self._client.follow_show(tmdb_id, _ONE_TAP_FOLLOW)
-        if followed is None:
-            # The save above may have succeeded; show that even though the follow failed.
-            self._render_buttons()
-            await interaction.edit_original_response(view=self)
-            await interaction.followup.send(_FOLLOW_ERROR, ephemeral=True)
-            return
-        self._following = True
-        await self._show_buttons(interaction)
+        self._on_watchlist = start
+        self._render_buttons()
+        await interaction.edit_original_response(view=self)
 
 
 class TitlePickView(discord.ui.View):
@@ -281,6 +255,5 @@ class TitlePickView(discord.ui.View):
             item,
             results_per_resolution=self._results_per_resolution,
             on_watchlist=_is_on_watchlist(item),
-            following=_is_following(item),
         )
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)

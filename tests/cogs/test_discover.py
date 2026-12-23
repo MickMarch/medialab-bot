@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -15,6 +16,8 @@ from medialab_contracts import (
     Genre,
     GenresResponse,
     MediaType,
+    MovieFollowRequest,
+    MovieFollowState,
     PosterSize,
     WatchlistAddRequest,
     WatchlistItem,
@@ -25,15 +28,13 @@ from medialab_contracts import (
 
 from medialab_bot.cogs.discover import DiscoverCog
 from medialab_bot.constants import (
+    AUTO_MARKER,
     DISCORD_AUTOCOMPLETE_MAX_CHOICES,
-    FOLLOWING_MARKER,
-    SAVED_MARKER,
+    PAUSED_MARKER,
 )
 from medialab_bot.views.discover import (
     FOLLOW_LABEL,
-    SAVE_LABEL,
     UNFOLLOW_LABEL,
-    UNSAVE_LABEL,
     TitleActionView,
     TitlePickView,
 )
@@ -43,8 +44,6 @@ _NOW = datetime(2026, 9, 27, tzinfo=UTC)
 _POSTER = "/dune.jpg"
 _MOVIE = app_commands.Choice(name="Movie", value=MediaType.MOVIE.value)
 _SHOW = app_commands.Choice(name="Show", value=MediaType.SHOW.value)
-_SAVED = app_commands.Choice(name="Saved", value=WatchlistKind.SAVED.value)
-_FOLLOWING = app_commands.Choice(name="Following", value=WatchlistKind.FOLLOWING.value)
 _NEW_ONLY_FOLLOW = FollowRequest(
     start=FollowStart(mode=FollowStartMode.NEW_ONLY), resolution=DEFAULT_FOLLOW_RESOLUTION
 )
@@ -103,6 +102,11 @@ def _followed(tmdb_id: int = 1, last_submitted: str | None = None) -> WatchlistI
     )
 
 
+def _movie(tmdb_id: int = 1, paused: bool = False) -> WatchlistItem:
+    state = MovieFollowState(followed_at=_NOW, paused=paused)
+    return _saved(tmdb_id).model_copy(update={"kind": WatchlistKind.FOLLOWING, "movie": state})
+
+
 def _discover(items: list[DiscoverItem]) -> DiscoverResponse:
     return DiscoverResponse(items=items, page=1, total_pages=1, cached_at=_NOW)
 
@@ -156,7 +160,7 @@ async def test_popular_lists_titles_with_rating_and_library_marker(mock_client, 
 
 
 @pytest.mark.asyncio
-async def test_popular_marks_saved_and_following_titles(mock_client, mock_config):
+async def test_popular_marks_listed_titles(mock_client, mock_config):
     items = [
         _item(1, "Dune", on_watchlist=True, watchlist_kind=WatchlistKind.SAVED),
         _item(2, "Arrival"),
@@ -176,25 +180,25 @@ async def test_popular_marks_saved_and_following_titles(mock_client, mock_config
 
     kwargs = _sent_kwargs(interaction)
     lines = kwargs["embed"].description.splitlines()
-    assert SAVED_MARKER in lines[0]
-    assert SAVED_MARKER not in lines[1]
-    assert FOLLOWING_MARKER in lines[2]
-    assert SAVED_MARKER not in lines[2]
+    assert PAUSED_MARKER in lines[0]
+    assert PAUSED_MARKER not in lines[1]
+    assert AUTO_MARKER in lines[2]
+    assert PAUSED_MARKER not in lines[2]
     options = kwargs["view"].select.options
-    assert SAVED_MARKER in (options[0].description or "")
-    assert SAVED_MARKER not in (options[1].description or "")
-    assert FOLLOWING_MARKER in (options[2].description or "")
+    assert PAUSED_MARKER in (options[0].description or "")
+    assert PAUSED_MARKER not in (options[1].description or "")
+    assert AUTO_MARKER in (options[2].description or "")
 
 
 @pytest.mark.asyncio
-async def test_popular_marks_watchlisted_title_without_kind_as_saved(mock_client, mock_config):
+async def test_popular_marks_listed_title_without_kind_as_paused(mock_client, mock_config):
     mock_client.discover = AsyncMock(return_value=_discover([_item(1, on_watchlist=True)]))
     cog = DiscoverCog(mock_client, mock_config)
     interaction = make_interaction()
 
     await cog.popular.callback(cog, interaction, media_type=_MOVIE, genre=None)
 
-    assert SAVED_MARKER in _sent_kwargs(interaction)["embed"].description
+    assert PAUSED_MARKER in _sent_kwargs(interaction)["embed"].description
 
 
 @pytest.mark.asyncio
@@ -321,8 +325,9 @@ async def _pick_first(mock_client, item) -> TitleActionView:
 
 
 @pytest.mark.asyncio
-async def test_select_movie_shows_download_and_save_with_thumbnail(mock_client):
-    view = _pick_view(mock_client, [_item()])
+@pytest.mark.parametrize("media_type", list(MediaType))
+async def test_select_shows_download_and_auto_download(mock_client, media_type):
+    view = _pick_view(mock_client, [_item(media_type=media_type)])
     interaction = make_interaction()
     interaction.data = {"values": [view.select.options[0].value]}
 
@@ -332,32 +337,25 @@ async def test_select_movie_shows_download_and_save_with_thumbnail(mock_client):
     assert kwargs["ephemeral"] is True
     action = kwargs["view"]
     assert isinstance(action, TitleActionView)
-    assert action.download_button in action.children
-    assert action.save_button in action.children
-    assert action.save_button.label == SAVE_LABEL
-    assert action.follow_button is None
+    assert action.children == [action.download_button, action.follow_button]
+    assert action.follow_button.label == FOLLOW_LABEL
     embed = kwargs["embed"]
     assert embed.thumbnail.url == poster_url(_POSTER, PosterSize.THUMBNAIL)
     assert embed.description == "Sand."
 
 
 @pytest.mark.asyncio
-async def test_select_show_adds_follow_button(mock_client):
-    action = await _pick_first(mock_client, _item(media_type=MediaType.SHOW))
+@pytest.mark.parametrize(
+    "item",
+    [
+        _item(on_watchlist=True, watchlist_kind=WatchlistKind.FOLLOWING),
+        _movie(paused=True),
+        _followed(5),
+    ],
+)
+async def test_select_listed_title_offers_stop(mock_client, item):
+    action = await _pick_first(mock_client, item)
 
-    assert action.follow_button is not None
-    assert action.follow_button in action.children
-    assert action.follow_button.label == FOLLOW_LABEL
-
-
-@pytest.mark.asyncio
-async def test_select_followed_show_offers_unfollow_and_unsave(mock_client):
-    action = await _pick_first(
-        mock_client,
-        _item(media_type=MediaType.SHOW, on_watchlist=True, watchlist_kind=WatchlistKind.FOLLOWING),
-    )
-
-    assert action.save_button.label == UNSAVE_LABEL
     assert action.follow_button.label == UNFOLLOW_LABEL
 
 
@@ -373,13 +371,6 @@ async def test_select_title_without_poster_has_no_thumbnail(mock_client):
 
 
 @pytest.mark.asyncio
-async def test_select_title_already_saved_offers_unsave(mock_client):
-    action = await _pick_first(mock_client, _item(on_watchlist=True))
-
-    assert action.save_button.label == UNSAVE_LABEL
-
-
-@pytest.mark.asyncio
 async def test_select_handles_malformed_data(mock_client):
     view = _pick_view(mock_client, [_item()])
     interaction = make_interaction()
@@ -391,180 +382,110 @@ async def test_select_handles_malformed_data(mock_client):
     interaction.followup.send.assert_not_awaited()
 
 
-# --- title actions: save ---
+# --- title actions: auto-download ---
 
 
-def _action_view(
-    mock_client, item, on_watchlist: bool = False, following: bool = False
-) -> TitleActionView:
-    return TitleActionView(
-        mock_client,
-        item,
-        results_per_resolution=5,
-        on_watchlist=on_watchlist,
-        following=following,
-    )
+def _action_view(mock_client, item, on_watchlist: bool = False) -> TitleActionView:
+    return TitleActionView(mock_client, item, results_per_resolution=5, on_watchlist=on_watchlist)
 
 
 @pytest.mark.asyncio
-async def test_save_button_puts_then_flips_to_unsave(mock_client):
-    mock_client.add_to_watchlist = AsyncMock(return_value=_saved())
-    view = _action_view(mock_client, _item())
-    interaction = make_interaction()
-
-    await view.save_button.callback(interaction)
-
-    mock_client.add_to_watchlist.assert_awaited_once_with(
-        MediaType.MOVIE,
-        1,
-        WatchlistAddRequest(title="Dune", year="2021", poster_path=_POSTER, overview="Sand."),
-    )
-    assert view.save_button.label == UNSAVE_LABEL
-    interaction.edit_original_response.assert_awaited_once_with(view=view)
-
-
-@pytest.mark.asyncio
-async def test_unsave_button_deletes_then_flips_back(mock_client):
-    mock_client.remove_from_watchlist = AsyncMock(return_value=True)
-    view = _action_view(mock_client, _item(on_watchlist=True), on_watchlist=True)
-    interaction = make_interaction()
-
-    await view.save_button.callback(interaction)
-
-    mock_client.remove_from_watchlist.assert_awaited_once_with(MediaType.MOVIE, 1)
-    assert view.save_button.label == SAVE_LABEL
-
-
-@pytest.mark.asyncio
-async def test_unsave_on_followed_show_also_resets_follow_button(mock_client):
-    mock_client.remove_from_watchlist = AsyncMock(return_value=True)
-    view = _action_view(
-        mock_client, _item(media_type=MediaType.SHOW), on_watchlist=True, following=True
-    )
-
-    await view.save_button.callback(make_interaction())
-
-    assert view.save_button.label == SAVE_LABEL
-    assert view.follow_button.label == FOLLOW_LABEL
-
-
-@pytest.mark.asyncio
-async def test_save_button_failure_keeps_label_and_reports(mock_client):
-    mock_client.add_to_watchlist = AsyncMock(return_value=None)
-    view = _action_view(mock_client, _item())
-    interaction = make_interaction()
-
-    await view.save_button.callback(interaction)
-
-    assert view.save_button.label == SAVE_LABEL
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
-
-
-# --- title actions: follow ---
-
-
-@pytest.mark.asyncio
-async def test_follow_unsaved_show_saves_then_follows_new_only(mock_client):
-    mock_client.add_to_watchlist = AsyncMock(return_value=_saved(1, MediaType.SHOW))
-    mock_client.follow_show = AsyncMock(return_value=_followed())
-    view = _action_view(mock_client, _item(media_type=MediaType.SHOW))
+@pytest.mark.parametrize(
+    ("media_type", "defaults"),
+    [(MediaType.SHOW, _NEW_ONLY_FOLLOW), (MediaType.MOVIE, MovieFollowRequest())],
+)
+async def test_one_tap_starts_with_the_defaults(mock_client, media_type, defaults):
+    mock_client.add_to_watchlist = AsyncMock(return_value=_saved(1, media_type))
+    mock_client.follow = AsyncMock(return_value=_saved(1, media_type))
+    view = _action_view(mock_client, _item(media_type=media_type))
     interaction = make_interaction()
 
     await view.follow_button.callback(interaction)
 
     mock_client.add_to_watchlist.assert_awaited_once_with(
-        MediaType.SHOW,
+        media_type,
         1,
         WatchlistAddRequest(title="Dune", year="2021", poster_path=_POSTER, overview="Sand."),
     )
-    mock_client.follow_show.assert_awaited_once_with(1, _NEW_ONLY_FOLLOW)
+    mock_client.follow.assert_awaited_once_with(media_type, 1, defaults)
     assert view.follow_button.label == UNFOLLOW_LABEL
-    assert view.save_button.label == UNSAVE_LABEL
     interaction.edit_original_response.assert_awaited_once_with(view=view)
 
 
 @pytest.mark.asyncio
-async def test_follow_saved_show_follows_only(mock_client):
-    mock_client.add_to_watchlist = AsyncMock()
-    mock_client.follow_show = AsyncMock(return_value=_followed())
-    view = _action_view(
-        mock_client, _item(media_type=MediaType.SHOW, on_watchlist=True), on_watchlist=True
-    )
+async def test_start_stops_when_the_title_cannot_be_listed(mock_client):
+    mock_client.add_to_watchlist = AsyncMock(return_value=None)
+    mock_client.follow = AsyncMock()
+    view = _action_view(mock_client, _item())
+    interaction = make_interaction()
+
+    await view.follow_button.callback(interaction)
+
+    mock_client.follow.assert_not_awaited()
+    assert view.follow_button.label == FOLLOW_LABEL
+    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
+
+
+@pytest.mark.asyncio
+async def test_failed_start_leaves_nothing_on_the_list(mock_client):
+    mock_client.add_to_watchlist = AsyncMock(return_value=_saved())
+    mock_client.follow = AsyncMock(return_value=None)
+    mock_client.remove_from_watchlist = AsyncMock(return_value=True)
+    view = _action_view(mock_client, _item())
+    interaction = make_interaction()
+
+    await view.follow_button.callback(interaction)
+
+    mock_client.remove_from_watchlist.assert_awaited_once_with(MediaType.MOVIE, 1)
+    assert view.follow_button.label == FOLLOW_LABEL
+    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("removed", "label"), [(True, FOLLOW_LABEL), (False, UNFOLLOW_LABEL)])
+async def test_stop_takes_the_title_off_the_list(mock_client, removed, label):
+    mock_client.remove_from_watchlist = AsyncMock(return_value=removed)
+    view = _action_view(mock_client, _item(media_type=MediaType.SHOW), on_watchlist=True)
+    interaction = make_interaction()
+
+    await view.follow_button.callback(interaction)
+
+    mock_client.remove_from_watchlist.assert_awaited_once_with(MediaType.SHOW, 1)
+    assert view.follow_button.label == label
+    assert interaction.followup.send.await_count == (0 if removed else 1)
+
+
+@pytest.mark.asyncio
+async def test_one_tap_keeps_a_title_that_was_started_since(mock_client):
+    mock_client.add_to_watchlist = AsyncMock(return_value=_followed(1))
+    mock_client.follow = AsyncMock()
+    mock_client.remove_from_watchlist = AsyncMock()
+    view = _action_view(mock_client, _item(media_type=MediaType.SHOW))
 
     await view.follow_button.callback(make_interaction())
 
-    mock_client.add_to_watchlist.assert_not_awaited()
-    mock_client.follow_show.assert_awaited_once_with(1, _NEW_ONLY_FOLLOW)
-    assert view.follow_button.label == UNFOLLOW_LABEL
-
-
-@pytest.mark.asyncio
-async def test_follow_stops_when_save_fails(mock_client):
-    mock_client.add_to_watchlist = AsyncMock(return_value=None)
-    mock_client.follow_show = AsyncMock()
-    view = _action_view(mock_client, _item(media_type=MediaType.SHOW))
-    interaction = make_interaction()
-
-    await view.follow_button.callback(interaction)
-
-    mock_client.follow_show.assert_not_awaited()
-    assert view.follow_button.label == FOLLOW_LABEL
-    assert view.save_button.label == SAVE_LABEL
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
-
-
-@pytest.mark.asyncio
-async def test_follow_failure_after_save_keeps_saved_and_reports(mock_client):
-    mock_client.add_to_watchlist = AsyncMock(return_value=_saved(1, MediaType.SHOW))
-    mock_client.follow_show = AsyncMock(return_value=None)
-    view = _action_view(mock_client, _item(media_type=MediaType.SHOW))
-    interaction = make_interaction()
-
-    await view.follow_button.callback(interaction)
-
-    assert view.follow_button.label == FOLLOW_LABEL
-    assert view.save_button.label == UNSAVE_LABEL
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
-
-
-@pytest.mark.asyncio
-async def test_unfollow_calls_delete_and_stays_saved(mock_client):
-    mock_client.unfollow_show = AsyncMock(return_value=True)
-    mock_client.remove_from_watchlist = AsyncMock()
-    view = _action_view(
-        mock_client, _item(media_type=MediaType.SHOW), on_watchlist=True, following=True
-    )
-    interaction = make_interaction()
-
-    await view.follow_button.callback(interaction)
-
-    mock_client.unfollow_show.assert_awaited_once_with(1)
+    mock_client.follow.assert_not_awaited()
     mock_client.remove_from_watchlist.assert_not_awaited()
-    assert view.follow_button.label == FOLLOW_LABEL
-    assert view.save_button.label == UNSAVE_LABEL
-    interaction.edit_original_response.assert_awaited_once_with(view=view)
-
-
-@pytest.mark.asyncio
-async def test_unfollow_failure_keeps_label_and_reports(mock_client):
-    mock_client.unfollow_show = AsyncMock(return_value=False)
-    view = _action_view(
-        mock_client, _item(media_type=MediaType.SHOW), on_watchlist=True, following=True
-    )
-    interaction = make_interaction()
-
-    await view.follow_button.callback(interaction)
-
     assert view.follow_button.label == UNFOLLOW_LABEL
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 @pytest.mark.asyncio
-async def test_movie_card_has_no_follow_button(mock_client):
+async def test_a_double_press_counts_once(mock_client):
+    mock_client.add_to_watchlist = AsyncMock(return_value=_saved())
+
+    async def follow(*_args):
+        await asyncio.sleep(0)
+        return _saved()
+
+    mock_client.follow = AsyncMock(side_effect=follow)
+    mock_client.remove_from_watchlist = AsyncMock(return_value=True)
     view = _action_view(mock_client, _item())
 
-    assert view.follow_button is None
-    assert len(view.children) == 2
+    await asyncio.gather(*(view.follow_button.callback(make_interaction()) for _ in range(2)))
+
+    mock_client.follow.assert_awaited_once()
+    mock_client.remove_from_watchlist.assert_not_awaited()
+    assert view.follow_button.label == UNFOLLOW_LABEL
 
 
 # --- title actions: download ---
@@ -605,59 +526,48 @@ async def test_download_show_opens_scope_menus(mock_client):
 @pytest.mark.asyncio
 async def test_watchlist_lists_items_with_select(mock_client, mock_config):
     mock_client.list_watchlist = AsyncMock(
-        return_value=WatchlistResponse(items=[_saved(1), _saved(2, MediaType.SHOW)])
+        return_value=WatchlistResponse(items=[_movie(1), _followed(2)])
     )
     cog = DiscoverCog(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, kind=None)
+    await cog.watchlist.callback(cog, interaction, media_type=None)
 
-    mock_client.list_watchlist.assert_awaited_once_with(kind=None)
+    mock_client.list_watchlist.assert_awaited_once_with(media_type=None)
     kwargs = _sent_kwargs(interaction)
     assert kwargs["ephemeral"] is True
     assert isinstance(kwargs["view"], TitlePickView)
     assert len(kwargs["view"].select.options) == 2
     lines = kwargs["embed"].description.splitlines()
     assert len(lines) == 2
-    assert all(SAVED_MARKER not in line for line in lines)
-    assert all(SAVED_MARKER not in (o.description or "") for o in kwargs["view"].select.options)
+    assert all(PAUSED_MARKER not in line for line in lines)
+    assert all(PAUSED_MARKER not in (o.description or "") for o in kwargs["view"].select.options)
 
 
 @pytest.mark.asyncio
-async def test_watchlist_passes_kind_filter(mock_client, mock_config):
+async def test_watchlist_filters_by_type(mock_client, mock_config):
     mock_client.list_watchlist = AsyncMock(return_value=WatchlistResponse(items=[_followed()]))
     cog = DiscoverCog(mock_client, mock_config)
+    interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, make_interaction(), kind=_FOLLOWING)
+    await cog.watchlist.callback(cog, interaction, media_type=_SHOW)
 
-    mock_client.list_watchlist.assert_awaited_once_with(kind=WatchlistKind.FOLLOWING)
-
-
-@pytest.mark.asyncio
-async def test_watchlist_saved_filter_passes_saved(mock_client, mock_config):
-    mock_client.list_watchlist = AsyncMock(return_value=WatchlistResponse(items=[_saved()]))
-    cog = DiscoverCog(mock_client, mock_config)
-
-    await cog.watchlist.callback(cog, make_interaction(), kind=_SAVED)
-
-    mock_client.list_watchlist.assert_awaited_once_with(kind=WatchlistKind.SAVED)
+    mock_client.list_watchlist.assert_awaited_once_with(media_type=MediaType.SHOW)
+    assert "Shows" in _sent_kwargs(interaction)["embed"].title
 
 
 @pytest.mark.asyncio
-async def test_watchlist_following_line_shows_marker_and_last_submitted(mock_client, mock_config):
-    items = [_followed(1, last_submitted="S02E05"), _followed(2), _saved(3)]
+async def test_watchlist_line_shows_paused_and_last_submitted(mock_client, mock_config):
+    items = [_followed(1, last_submitted="S02E05"), _movie(2, paused=True), _saved(3), _movie(4)]
     mock_client.list_watchlist = AsyncMock(return_value=WatchlistResponse(items=items))
     cog = DiscoverCog(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, kind=None)
+    await cog.watchlist.callback(cog, interaction, media_type=None)
 
     lines = _sent_kwargs(interaction)["embed"].description.splitlines()
-    assert FOLLOWING_MARKER in lines[0]
     assert "S02E05" in lines[0]
-    assert FOLLOWING_MARKER in lines[1]
-    assert "S0" not in lines[1]
-    assert FOLLOWING_MARKER not in lines[2]
+    assert [PAUSED_MARKER in line for line in lines] == [False, True, True, False]
 
 
 @pytest.mark.asyncio
@@ -666,7 +576,7 @@ async def test_watchlist_empty_says_so(mock_client, mock_config):
     cog = DiscoverCog(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, kind=None)
+    await cog.watchlist.callback(cog, interaction, media_type=None)
 
     assert "view" not in _sent_kwargs(interaction)
 
@@ -677,41 +587,7 @@ async def test_watchlist_client_failure_shows_friendly_message(mock_client, mock
     cog = DiscoverCog(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, kind=None)
+    await cog.watchlist.callback(cog, interaction, media_type=None)
 
     assert "view" not in _sent_kwargs(interaction)
     assert "try again" in interaction.followup.send.call_args.args[0].lower()
-
-
-@pytest.mark.asyncio
-async def test_watchlist_chosen_saved_show_offers_download_unsave_and_follow(mock_client):
-    view = _pick_view(mock_client, [_saved(5, MediaType.SHOW)])
-    interaction = make_interaction()
-    interaction.data = {"values": [view.select.options[0].value]}
-
-    await view._on_select(interaction)
-
-    kwargs = _sent_kwargs(interaction)
-    action = kwargs["view"]
-    assert action.download_button in action.children
-    assert action.save_button.label == UNSAVE_LABEL
-    assert action.follow_button.label == FOLLOW_LABEL
-    assert kwargs["embed"].thumbnail.url == poster_url(_POSTER, PosterSize.THUMBNAIL)
-
-
-@pytest.mark.asyncio
-async def test_watchlist_chosen_followed_show_offers_unfollow(mock_client):
-    action = await _pick_first(mock_client, _followed(5))
-
-    assert action.save_button.label == UNSAVE_LABEL
-    assert action.follow_button.label == UNFOLLOW_LABEL
-
-
-@pytest.mark.asyncio
-async def test_watchlist_unsave_calls_delete(mock_client):
-    mock_client.remove_from_watchlist = AsyncMock(return_value=True)
-    action = await _pick_first(mock_client, _saved(5, MediaType.SHOW))
-
-    await action.save_button.callback(make_interaction())
-
-    mock_client.remove_from_watchlist.assert_awaited_once_with(MediaType.SHOW, 5)

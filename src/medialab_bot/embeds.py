@@ -94,7 +94,7 @@ def display_title(title: str, year: str | None) -> str:
 
 
 def watchlist_marker(kind: WatchlistKind | None) -> str:
-    """Saved is the marker when the gateway flags a title without saying which kind."""
+    """A title the gateway lists without saying which kind downloads nothing by itself."""
     return WATCHLIST_MARKERS[kind or WatchlistKind.SAVED]
 
 
