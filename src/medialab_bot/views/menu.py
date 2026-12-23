@@ -6,7 +6,14 @@ from typing import TYPE_CHECKING
 
 from medialab_contracts import MediaType
 
-from medialab_bot.views.base import Act, ActButton, ActView, PrivateView, Reply
+from medialab_bot.views.base import (
+    VIEW_TIMEOUT_SECONDS,
+    Act,
+    ActButton,
+    ActView,
+    PrivateView,
+    Reply,
+)
 
 if TYPE_CHECKING:
     from medialab_bot.actions import Actions
@@ -71,10 +78,11 @@ def _menu_choices(actions: "Actions") -> list[Choice]:
 
 
 class MenuView(PrivateView):
-    """Never expires, and works after a restart: its buttons have fixed ids."""
+    """Works for good: its buttons have fixed ids, which the one registered at
+    startup, without a timeout, answers. A sent one is forgotten after a while."""
 
-    def __init__(self, actions: "Actions") -> None:
-        super().__init__(timeout=None)
+    def __init__(self, actions: "Actions", *, timeout: float | None = VIEW_TIMEOUT_SECONDS) -> None:
+        super().__init__(timeout=timeout)
         for position, (label, act) in enumerate(_menu_choices(actions)):
             self.add_item(
                 ActButton(

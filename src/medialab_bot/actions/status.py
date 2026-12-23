@@ -22,7 +22,7 @@ _STOP_SEEDING_QUESTION = (
 _ADDRESS_TEXT = "{address}\nIt works at home, on the same Wi-Fi as the computer."
 _GATEWAY_SERVICE = "medialab-orchestrator"
 WEB_ADDRESS_SETTING = "web_address"
-_WEB_ADDRESS = re.compile(r"(?:https?://)?[\w.-]+(?::\d+)?(?:/\S*)?")
+_WEB_ADDRESS = re.compile(r"(?:https?://)?[\w.-]+(?::\d+)?(?:/[\w./~%-]*)?")
 _WITHOUT_SCHEME = "http://"
 
 

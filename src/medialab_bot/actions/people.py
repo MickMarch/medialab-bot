@@ -2,12 +2,12 @@
 
 from functools import partial
 
-from discord.utils import escape_markdown
 from medialab_contracts import CreditKind, ImageSize, MediaType, image_url
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
 from medialab_bot.constants import DISCORD_SELECT_MAX_OPTIONS
 from medialab_bot.embeds import title_list_embed
+from medialab_bot.format import as_text
 from medialab_bot.matching import plain
 from medialab_bot.titles import Title, from_listing
 from medialab_bot.views.base import Option, Reply
@@ -26,14 +26,14 @@ _WORKS = {
 
 class PeopleActions(Part):
     async def find(self, reply: Reply, name: str, media_type: MediaType | None = None) -> None:
-        await reply.busy(f"Looking for **{escape_markdown(name)}**...")
+        await reply.busy(f"Looking for **{as_text(name)}**...")
         response = await self._client.search_people(name)
         if response is None:
             await reply.say(NO_ANSWER_MESSAGE)
             return
         people = response.results
         if not people:
-            await reply.say(NOBODY_TEXT.format(name=escape_markdown(name)))
+            await reply.say(NOBODY_TEXT.format(name=as_text(name)))
             return
         kind = _KINDS[media_type]
         # The best known one comes first; others of the same name rarely matter.
@@ -59,7 +59,7 @@ class PeopleActions(Part):
             return
         titles = [from_listing(credit) for credit in page.credits]
         if not titles:
-            await reply.say(_NO_CREDITS_TEXT.format(name=escape_markdown(page.name)))
+            await reply.say(_NO_CREDITS_TEXT.format(name=as_text(page.name)))
             return
         embed = title_list_embed(
             f"{_WORKS[kind]} with {page.name}", [title.list_line for title in titles]
@@ -84,10 +84,10 @@ class PeopleActions(Part):
             parts.setdefault(person_id, (name, []))[1].append(part)
         people = list(parts.items())[:DISCORD_SELECT_MAX_OPTIONS]
         if not people:
-            await reply.say(_NO_CAST_TEXT.format(name=title.name))
+            await reply.say(_NO_CAST_TEXT.format(name=as_text(title.name)))
             return
         lines = [
-            f"**{escape_markdown(name)}** - {escape_markdown(', '.join(filter(None, roles)))}"
+            f"**{as_text(name)}** - {as_text(', '.join(filter(None, roles)))}"
             for _, (name, roles) in people
         ]
         embed = title_list_embed(f"Cast of {title.name}", lines)

@@ -66,9 +66,14 @@ async def test_a_message_never_reaches_a_text_command(bot, mocker) -> None:
 
 
 async def test_the_menu_has_every_button(bot) -> None:
-    menu = MenuView(bot.actions)
+    menu = MenuView(bot.actions, timeout=None)
     assert [button.label for button in menu.children] == BUTTONS
     assert menu.is_persistent()
+
+
+async def test_a_sent_menu_is_not_kept_forever(bot) -> None:
+    """The one registered at startup answers its buttons afterwards."""
+    assert MenuView(bot.actions).timeout
 
 
 @pytest.mark.parametrize(

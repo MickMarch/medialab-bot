@@ -4,7 +4,6 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 
 import discord
-from discord.utils import escape_markdown
 from medialab_contracts import (
     FollowRequest,
     FollowStart,
@@ -21,6 +20,8 @@ from medialab_contracts import (
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
 from medialab_bot.constants import IN_LIBRARY_MARKER, PAUSED_MARKER
 from medialab_bot.embeds import title_embed, title_list_embed
+from medialab_bot.format import as_text
+from medialab_bot.matching import is_named
 from medialab_bot.phrases import Wanted
 from medialab_bot.titles import Title, from_watchlist
 from medialab_bot.views.base import ActButton, ActView, Option, Reply
@@ -56,12 +57,13 @@ _PACK_CHOICES = {
     SeasonFollowMode.EPISODES: "episode by episode",
 }
 
+type _KnownItemAct = Callable[..., Awaitable[None]]
 type _ItemAct = Callable[[Reply, WatchlistItem], Awaitable[None]]
 type _Change = Callable[[MediaType, int], Awaitable[WatchlistItem | None]]
 
 
 def _name(item: WatchlistItem) -> str:
-    return escape_markdown(from_watchlist(item).name)
+    return as_text(from_watchlist(item).name)
 
 
 def is_paused(item: WatchlistItem) -> bool:
@@ -268,7 +270,7 @@ class WatchlistActions(Part):
             seasons = self._actions.episodes.seasons(show)
         note = _IN_LIBRARY_NOTE if title.in_library and not title.is_show else ""
         await reply.say(
-            f"Auto-download **{escape_markdown(title.name_without_scope)}**:{note}",
+            f"Auto-download **{as_text(title.name_without_scope)}**:{note}",
             view=FollowForm(
                 FollowOptions.for_title(title, seasons, current), partial(self._save, title)
             ),
@@ -281,10 +283,16 @@ class WatchlistActions(Part):
         if title.tmdb_id is None:
             await reply.say(NOT_CHANGED_MESSAGE)
             return
-        # The gateway starts only a title that is on the list.
-        added = await self._client.add_to_watchlist(
-            title.media_type, title.tmdb_id, title.watchlist_request()
-        )
+        listed = await self._client.list_watchlist(media_type=title.media_type)
+        if listed is None:
+            await reply.say(NOT_CHANGED_MESSAGE)
+            return
+        added = next((i for i in listed.items if from_watchlist(i).is_same_as(title)), None)
+        if added is None:
+            # The gateway starts only a title that is on the list.
+            added = await self._client.add_to_watchlist(
+                title.media_type, title.tmdb_id, title.watchlist_request()
+            )
         started = None
         if added is not None:
             started = await self._client.follow(title.media_type, title.tmdb_id, request)
@@ -299,8 +307,9 @@ class WatchlistActions(Part):
             if isinstance(request, FollowRequest)
             else QUALITY_LABELS[request.quality][0].lower()
         )
+        state = "stays paused" if is_paused(started) else "is on"
         await reply.say(
-            f"Auto-download is on for **{_name(started)}**: {how}, {request.resolution}."
+            f"Auto-download {state} for **{_name(started)}**: {how}, {request.resolution}."
         )
 
     async def stop(self, reply: Reply, wanted: Wanted) -> None:
@@ -328,14 +337,32 @@ class WatchlistActions(Part):
             else NOT_CHANGED_MESSAGE
         )
 
+    async def _at_once(self, reply: Reply, wanted: Wanted, label: str, act: _KnownItemAct) -> None:
+        """Done without a button, unless the name only resembles what was written."""
+
+        pointed_at = self._actions.titles.settled(reply, wanted) is not None
+
+        async def act_if_sure(reply: Reply, item: WatchlistItem) -> None:
+            title = from_watchlist(item)
+            if pointed_at or is_named(title, wanted):
+                await act(reply, item=item)
+                return
+            reply.talk.title = title
+            button = ActButton(
+                label, partial(act, item=item), once=True, style=discord.ButtonStyle.primary
+            )
+            await reply.say(f"Do you mean **{_name(item)}**?", view=ActView(button))
+
+        await self._listed(reply, wanted, act_if_sure)
+
     async def pause(self, reply: Reply, wanted: Wanted) -> None:
-        await self._listed(reply, wanted, lambda reply, item: self.pause_item(reply, item=item))
+        await self._at_once(reply, wanted, "Pause", self.pause_item)
 
     async def resume(self, reply: Reply, wanted: Wanted) -> None:
-        await self._listed(reply, wanted, lambda reply, item: self.resume_item(reply, item=item))
+        await self._at_once(reply, wanted, "Resume", self.resume_item)
 
     async def check(self, reply: Reply, wanted: Wanted) -> None:
-        await self._listed(reply, wanted, lambda reply, item: self.check_item(reply, item=item))
+        await self._at_once(reply, wanted, "Check now", self.check_item)
 
     async def pause_item(self, reply: Reply, *, item: WatchlistItem) -> None:
         await self._change(reply, item, self._client.pause_follow, "Paused **{name}**.")
@@ -365,7 +392,7 @@ class WatchlistActions(Part):
         if result is None:
             await reply.say("The check failed at the gateway.")
         elif result.submitted:
-            names = escape_markdown(", ".join(result.submitted))
+            names = as_text(", ".join(result.submitted))
             await reply.say(f"**{_name(item)}**: started {names}.")
         else:
             await reply.say(_NOTHING_NEW_TEXT.format(name=_name(item)))

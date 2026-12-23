@@ -76,8 +76,23 @@ class Wanted:
     start: FollowStart | None = None
     position: int | None = None
     """One of the last list, counted from 1; -1 is the last."""
+    is_number: bool = False
+    """"2" rather than "the second one": in a list of seasons, season 2."""
     refers_back: bool = False
     """"It": the title talked about last."""
+    readings: tuple[str, ...] = ()
+    """What the title itself could be, most words first: "Blade Runner 2049" is
+    no movie of the year 2049, and "The Truman Show" is no show."""
+
+    @property
+    def called(self) -> str:
+        """What to call it in an answer."""
+        parts = [self.readings[-1] if self.readings else self.name]
+        if self.season is not None:
+            parts.append(f"season {self.season}")
+        if self.episode is not None:
+            parts.append(f"episode {self.episode}")
+        return ", ".join(parts)
 
 
 @dataclass(frozen=True)
@@ -329,7 +344,8 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
         (
             "stop following|tracking {title}",
             "unfollow {title}",
-            "stop auto downloading|download {title}",
+            "stop auto downloading|download of|for? {title}",
+            "turn off auto downloading|download of|for? {title}",
             f"remove|take|delete {{title}} from|off {_MY} {_LIST}",
             f"remove|take|delete {{title}} from|off {_MY} {_AUTO}",
         ),
@@ -354,14 +370,25 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             f"put {{title}} on|in {_MY} {_AUTO}",
             f"put {{title}} on|in {_MY} {_LIST}",
             "auto download {title}",
-            "start auto downloading {title}",
+            "start auto downloading|download of|for? {title}",
+            "turn on auto downloading|download of|for? {title}",
             "start following {title}",
             "follow|track {title}",
             "add {title}",
         ),
     ),
-    (Intent.PAUSE, ("pause", "pause {title}")),
-    (Intent.RESUME, ("resume|unpause", "resume|unpause {title}")),
+    (
+        Intent.PAUSE,
+        ("pause", "pause {title}", "pause auto downloading|download of|for? {title}"),
+    ),
+    (
+        Intent.RESUME,
+        (
+            "resume|unpause",
+            "resume|unpause {title}",
+            "resume|unpause auto downloading|download of|for? {title}",
+        ),
+    ),
     (
         Intent.CHECK,
         (
@@ -840,6 +867,12 @@ _NEW_ONLY = ("new episodes only", "only new episodes", "new ones only", "only ne
 _FROM_BEGINNING = ("from the beginning", "from the start", "from beginning", "from start")
 
 
+def _start_at(season: int | None, episode: int | None) -> FollowStart | None:
+    if season is None:
+        return None
+    return FollowStart(mode=FollowStartMode.FROM, season=season, episode=episode or 1)
+
+
 def _split_start(words: tuple[_Word, ...]) -> tuple[tuple[_Word, ...], FollowStart | None]:
     for endings, mode in (
         (_NEW_ONLY, FollowStartMode.NEW_ONLY),
@@ -851,10 +884,23 @@ def _split_start(words: tuple[_Word, ...]) -> tuple[tuple[_Word, ...], FollowSta
                 return words[:-size], FollowStart(mode=mode)
     rest, (season, episode) = _split_scope(words)
     if season is not None and len(rest) > 1 and rest[-1].key in ("from", "since"):
-        return rest[:-1], FollowStart(
-            mode=FollowStartMode.FROM, season=season, episode=episode or 1
-        )
+        return rest[:-1], _start_at(season, episode)
     return words, None
+
+
+def _split_resolution(words: tuple[_Word, ...]) -> tuple[tuple[_Word, ...], str | None]:
+    """ "Dune in 4k", and "in 4k" alone, which leaves nothing."""
+    if not words or words[-1].key not in _RESOLUTIONS:
+        return words, None
+    resolution, words = _RESOLUTIONS[words[-1].key], words[:-1]
+    if words and words[-1].key == "in":
+        words = words[:-1]
+    return words, resolution
+
+
+def _title_text(words: Sequence[_Word]) -> str:
+    text = _raw(words)
+    return text.strip(_EDGE_PUNCTUATION) or text
 
 
 def _unquoted(text: str) -> str | None:
@@ -872,17 +918,23 @@ def _wanted(words: tuple[_Word, ...]) -> Wanted:
         return Wanted(text=exact, name=exact)
     if _keys(words) in _IT:
         return Wanted(text=text, name=text, refers_back=True)
-    if (position := _position(words)) is not None:
-        return Wanted(text=text, name=text, position=position)
 
     whole = words
+    # "From season 3 in 4k" and "in 4k from season 3".
+    words, resolution = _split_resolution(words)
     words, start = _split_start(words)
-    resolution = None
-    if len(words) > 1 and words[-1].key in _RESOLUTIONS:
-        resolution = _RESOLUTIONS[words[-1].key]
-        words = words[:-1]
-        if len(words) > 1 and words[-1].key == "in":
-            words = words[:-1]
+    if resolution is None:
+        words, resolution = _split_resolution(words)
+    if (position := _position(words)) is not None:
+        return Wanted(
+            text=text,
+            name=text,
+            position=position,
+            is_number=words[-1].key.removeprefix("#").isdecimal(),
+            resolution=resolution,
+            start=start,
+        )
+    readings = [_title_text(words)]
     words, (season, episode) = _split_scope(words)
     if not words:
         # "Download season 2": of what was talked about last.
@@ -904,6 +956,7 @@ def _wanted(words: tuple[_Word, ...]) -> Wanted:
             start=start,
             refers_back=True,
         )
+    readings.append(_title_text(words))
     year = None
     found = _number(words[-1].key)
     if len(words) > 1 and found is not None and _FIRST_YEAR <= found <= _LAST_YEAR:
@@ -924,13 +977,14 @@ def _wanted(words: tuple[_Word, ...]) -> Wanted:
         words = words[2:]
     return Wanted(
         text=_raw(whole),
-        name=_raw(words).strip(_EDGE_PUNCTUATION) or _raw(words),
+        name=_title_text(words),
         year=year,
         season=season,
         episode=episode,
         resolution=resolution,
         media_type=media_type,
         start=start,
+        readings=tuple(dict.fromkeys(readings)),
     )
 
 
@@ -956,7 +1010,7 @@ _SEARCH_WORDS = ("search for", "search")
 
 def as_title(text: str) -> Request:
     """The message as nothing but a title."""
-    return Request(Intent.FIND, text, wanted=Wanted(text=text, name=text))
+    return Request(Intent.FIND, text, wanted=Wanted(text=text, name=text, readings=(text,)))
 
 
 def understand(text: str) -> Request:
@@ -975,10 +1029,10 @@ def understand(text: str) -> Request:
     words = _without_filler(everything)
     whole = _wanted(words)
     # "The second one", "season 2", "it": about what was shown last.
-    if whole.position is not None or (whole.refers_back and whole.season is not None):
-        return Request(Intent.FIND, text, wanted=whole)
-    if whole.refers_back and whole.episode is not None:
-        return Request(Intent.FIND, text, wanted=whole)
+    if whole.position is not None or (
+        whole.refers_back and (whole.season, whole.episode) != (None, None)
+    ):
+        return Request(Intent.CHOOSE if whole.resolution else Intent.FIND, text, wanted=whole)
 
     # With the politeness first: "thank you" is an answer, not an ending.
     found = _best_fit(everything)
@@ -986,6 +1040,10 @@ def understand(text: str) -> Request:
         found = _best_fit(words) or found
     if found is None:
         intent = Intent.CHOOSE if whole.resolution else Intent.FIND
+        if words != everything:
+            # "Hey Arnold season 2": the politeness may be part of the title.
+            readings = dict.fromkeys((*_wanted(everything).readings, *whole.readings))
+            whole = replace(whole, readings=tuple(readings))
         return Request(intent, text, wanted=replace(whole, text=text))
 
     intent, fit = found
@@ -994,6 +1052,8 @@ def understand(text: str) -> Request:
         wanted = _BACK
     if wanted is not None and wanted.resolution and intent in (Intent.DOWNLOAD, Intent.FIND):
         intent = Intent.CHOOSE
+    if wanted is not None and intent is Intent.FOLLOW and wanted.start is None:
+        wanted = replace(wanted, start=_start_at(wanted.season, wanted.episode))
     return Request(
         intent,
         text,

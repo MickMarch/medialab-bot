@@ -22,6 +22,14 @@ class Talk:
     options: Sequence["Option"] = ()
     title: "Title | None" = None
 
+    def now_about(self, options: Sequence["Option"]) -> None:
+        """A list of other titles ends the talk about the last one."""
+        self.options = tuple(options)
+        titles = [option.title for option in options if option.title is not None]
+        last = self.title
+        if last is not None and titles and not any(t.is_same_as(last) for t in titles):
+            self.title = None
+
     def forget(self) -> None:
         self.options, self.title = (), None
 

@@ -5,12 +5,12 @@ from collections.abc import Sequence
 from functools import partial
 
 import discord
-from discord.utils import escape_markdown
 from medialab_contracts import EpisodeState, Season, ShowBrowseResponse, WatchlistKind
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part, TitleAct
 from medialab_bot.constants import IN_LIBRARY_MARKER
 from medialab_bot.embeds import title_list_embed
+from medialab_bot.format import as_text
 from medialab_bot.titles import Title
 from medialab_bot.views.base import ActButton, ActView, Option, Reply
 
@@ -76,25 +76,25 @@ class EpisodeActions(Part):
         """The show, or None once the person was told why not."""
         reply.talk.title = title
         if not title.is_show:
-            await reply.say(NOT_A_SHOW_TEXT.format(name=escape_markdown(title.name)))
+            await reply.say(NOT_A_SHOW_TEXT.format(name=as_text(title.name)))
             return None
         show = await self.load(title)
         if show is None:
             await reply.say(NO_ANSWER_MESSAGE)
         elif not self.seasons(show):
-            await reply.say(NO_SEASONS_TEXT.format(name=escape_markdown(title.name)))
+            await reply.say(NO_SEASONS_TEXT.format(name=as_text(title.name)))
             return None
         return show
 
     async def pick_season(
-        self, reply: Reply, title: Title, act: TitleAct, *, first: Sequence[Option] = ()
+        self, reply: Reply, title: Title, act: TitleAct, *, last: Sequence[Option] = ()
     ) -> None:
         show = await self._show(reply, title)
         if show is None:
             return
         await reply.offer(
-            f"Which part of **{escape_markdown(title.name)}**?",
-            [*first, *self._season_options(show, title, act)],
+            f"Which part of **{as_text(title.name)}**?",
+            [*self._season_options(show, title, act), *last],
             placeholder=_CHOOSE_SEASON,
         )
 
@@ -104,13 +104,15 @@ class EpisodeActions(Part):
         have = self._in_library(show)
         options = []
         for season in self.seasons(show):
-            part = title.part(season.season)
+            # An episode without its season waits for this answer.
+            part = title.part(season.season, title.episode if title.season is None else None)
             options.append(
                 Option(
                     label=f"Season {season.season}",
                     details=f"{season.episode_count} episodes, {have[season.season]} in Jellyfin",
                     act=partial(self._act_on, title=part, act=act),
                     title=part,
+                    number=season.season,
                 )
             )
         return options
@@ -136,10 +138,10 @@ class EpisodeActions(Part):
     ) -> None:
         episodes = [e for e in show.episodes if e.season == title.season]
         if not episodes:
-            await reply.say(f"There is no {escape_markdown(title.name)}.")
+            await reply.say(f"There is no {as_text(title.name)}.")
             return
         lines = [
-            f"{'**' if is_missing(e) else ''}{e.episode}. {escape_markdown(e.title)}"
+            f"{'**' if is_missing(e) else ''}{e.episode}. {as_text(e.title)}"
             f"{'**' if is_missing(e) else ''} - {episode_state(e)}"
             for e in episodes
         ]
@@ -152,6 +154,7 @@ class EpisodeActions(Part):
                     details=episode_state(episode),
                     act=partial(self._act_on, title=part, act=act),
                     title=part,
+                    number=episode.episode,
                 )
             )
         await reply.offer(
@@ -176,7 +179,7 @@ class EpisodeActions(Part):
         show = await self._show(reply, title)
         if show is None:
             return
-        if title.episode is not None:
+        if title.season is not None and title.episode is not None:
             await self._episode(reply, show, title)
             return
         if title.season is not None:
@@ -205,7 +208,7 @@ class EpisodeActions(Part):
             None,
         )
         if episode is None:
-            await reply.say(f"There is no {escape_markdown(title.name)}.")
+            await reply.say(f"There is no {as_text(title.name)}.")
             return
         buttons = [
             ActButton(
@@ -218,12 +221,12 @@ class EpisodeActions(Part):
                 ActButton("Let Auto-download retry", partial(self._retry, title=title), once=True)
             )
         embed = discord.Embed(
-            title=title.name, description=episode.overview or None, color=discord.Color.teal()
+            title=title.name,
+            description=as_text(episode.overview) or None,
+            color=discord.Color.teal(),
         )
         embed.set_footer(text=episode_state(episode))
-        await reply.say(
-            f"**{escape_markdown(episode.title)}**", embed=embed, view=ActView(*buttons)
-        )
+        await reply.say(f"**{as_text(episode.title)}**", embed=embed, view=ActView(*buttons))
 
     async def _choose(self, reply: Reply, *, title: Title) -> None:
         await self._actions.downloads.choose(reply, title)
@@ -236,7 +239,7 @@ class EpisodeActions(Part):
             and await self._client.retry_episode(title.tmdb_id, title.season, title.episode)
         )
         await reply.say(
-            f"Auto-download will look for **{escape_markdown(title.name)}** again."
+            f"Auto-download will look for **{as_text(title.name)}** again."
             if done
             else "That did not work, nothing was changed. Please try again."
         )
@@ -253,7 +256,7 @@ class EpisodeActions(Part):
             if is_missing(episode) and title.season in (None, episode.season):
                 by_season[episode.season].append(episode.episode)
         if not by_season:
-            await reply.say(NOTHING_MISSING_TEXT.format(name=escape_markdown(title.name)))
+            await reply.say(NOTHING_MISSING_TEXT.format(name=as_text(title.name)))
             return
         lines = [
             f"Season {season}: {as_ranges(numbers)}"

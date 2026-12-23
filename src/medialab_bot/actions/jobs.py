@@ -4,10 +4,10 @@ from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 
 import discord
-from discord.utils import escape_markdown
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
 from medialab_bot.embeds import jobs_embed
+from medialab_bot.format import as_text, shorten
 from medialab_bot.phrases import Wanted
 from medialab_bot.schemas.jobs import JobView
 from medialab_bot.titles import Title, from_job
@@ -55,7 +55,7 @@ def _details(job: JobView) -> str:
 
 
 def _name(job: JobView) -> str:
-    return escape_markdown(from_job(job).name)
+    return as_text(from_job(job).name)
 
 
 class JobActions(Part):
@@ -141,7 +141,7 @@ class JobActions(Part):
         else:
             # Finished long ago, or never downloaded by medialab: it may be there.
             await self._actions.library.owned(
-                reply, wanted, nothing=_NO_JOB_TEXT.format(name=escape_markdown(name))
+                reply, wanted, nothing=_NO_JOB_TEXT.format(name=as_text(name))
             )
 
     async def retry(self, reply: Reply, wanted: Wanted) -> None:
@@ -164,7 +164,11 @@ class JobActions(Part):
 
         async def confirm(reply: Reply, job: JobView) -> None:
             reply.talk.title = from_job(job)
-            why = f"\nIt stopped because: {job.last_error}" if job.last_error else ""
+            why = (
+                f"\nIt stopped because: {as_text(shorten(job.last_error))}"
+                if job.last_error
+                else ""
+            )
             await reply.say(
                 f"{label} the download of **{_name(job)}**?{why}",
                 view=ActView(self._button(label, change, job, primary=True)),

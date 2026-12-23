@@ -3,6 +3,7 @@
 import logging
 
 import discord
+import httpx
 
 from medialab_bot.actions import Actions
 from medialab_bot.commands import Commands
@@ -80,8 +81,12 @@ class Conversation:
             reply.search_instead(lambda: self._search_instead(request))
         try:
             self._tally.note(await self._commands.run(reply, request))
-        except discord.HTTPException:
-            raise
+        except discord.HTTPException as error:
+            if error.status != httpx.codes.BAD_REQUEST:
+                raise
+            # Discord refused the answer, not the person: something else may arrive.
+            logger.exception("Discord did not take an answer")
+            await reply.say(FAILED_MESSAGE)
         except Exception:
             # Silence would look as if the message was lost.
             logger.exception("A message could not be answered")

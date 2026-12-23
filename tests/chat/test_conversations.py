@@ -265,7 +265,7 @@ async def test_choosing_for_a_show_offers_the_whole_series(mock_client, mick) ->
     await mick.write("the bear")
     await mick.pick("The Bear (2022)")
     await mick.press("Choose")
-    assert mick.last.options == ["Whole series", "Season 1", "Season 2"]
+    assert mick.last.options == ["Season 1", "Season 2", "Whole series"]
     await mick.pick("Whole series")
     assert mock_client.search_torrents.await_args.kwargs["season"] is None
     await mick.write("season 2")
@@ -519,7 +519,10 @@ async def test_retry_and_dismiss_ask(mock_client, mick) -> None:
 async def test_redo_replaces_a_finished_download(mock_client, mick) -> None:
     listed = await mick.write("redo dune")
     assert "replaces the original download" in listed.text
-    await mick.pick("4K")
+    asked = await mick.pick("4K")
+    assert "replaces the download of Dune (2021)" in asked.text
+    assert changes(mock_client) == []
+    await mick.press("Replace")
     assert mock_client.redo.await_args.args[0] == "job-1"
     assert mock_client.download.await_count == 0
 
@@ -578,7 +581,7 @@ async def test_delete_it_means_the_season_talked_about(mock_client, mick) -> Non
 async def test_delete_a_show_asks_what_of_it(mock_client, mick) -> None:
     asked = await mick.write("delete the bear")
     assert asked.options == ["The whole show", "Season 1", "Season 2"]
-    await mick.write("1")
+    await mick.write("the first one")
     await mick.press("Delete and stop Auto-download")
     assert mock_client.delete_from_library.await_args.args[0].stop_following
 
@@ -660,3 +663,40 @@ async def test_the_log_counts_and_never_quotes(mock_client, mock_config, caplog)
         mick.tally.note(Kind.TALK)
     assert "2026-12-01: 1 commands, 1 titles, 1 small talk, 1 not understood" in caplog.text
     assert "xyzzy" not in caplog.text
+
+
+# --- a chain that is broken off ---
+
+
+async def test_another_title_in_the_middle_starts_over(mock_client, mick) -> None:
+    asked = await mick.write("download the bear")
+    assert asked.options == ["Season 1", "Season 2"]
+    assert "Get Out (2017)" in (await mick.write("get out")).text
+    assert "Download **Get Out (2017)**" in (await mick.write("download it")).text
+    assert changes(mock_client) == []
+
+
+async def test_an_old_button_keeps_its_own_title(mock_client, mick) -> None:
+    old = await mick.write("download dune 2021")
+    await mick.write("get out")
+    await mick.press("Download", on=old)
+    assert mock_client.download_best.await_args.args[0].tmdb_id == DUNE
+
+
+async def test_a_new_list_replaces_the_old_one(mick) -> None:
+    await mick.write("dune")
+    await mick.write("the bear")
+    assert "The Bear (2022)" in (await mick.write("the first one")).text
+
+
+async def test_a_season_does_not_stick_to_the_next_title(mick) -> None:
+    await mick.write("the bear season 2")
+    await mick.write("dune 2021")
+    asked = await mick.write("download it")
+    assert "Dune (2021)" in asked.text and "season" not in asked.text
+
+
+async def test_small_talk_does_not_lose_the_thread(mick) -> None:
+    await mick.write("dune 2021")
+    await mick.write("thanks")
+    assert "Dune (2021)" in (await mick.write("download it")).text

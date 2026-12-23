@@ -2,11 +2,10 @@
 at the gateway, which may ask about a copy that is in the library already."""
 
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 
 import discord
-from discord.utils import escape_markdown
 from medialab_contracts import (
     BestDownloadRequest,
     BestDownloadResult,
@@ -17,7 +16,7 @@ from medialab_contracts import (
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
 from medialab_bot.constants import COPY_IN_LIBRARY_CODE, SHOWN_ERROR_CODES
-from medialab_bot.format import format_size
+from medialab_bot.format import as_text, format_size
 from medialab_bot.schemas.downloads import DownloadResponse
 from medialab_bot.schemas.errors import GatewayError
 from medialab_bot.schemas.torrents import TorrentResult
@@ -97,7 +96,7 @@ class DownloadActions(Part):
         if title.is_show and title.episode is None:
             buttons.append(ActButton("One episode", partial(self._one_episode, title=title)))
         await reply.say(
-            f"Download **{escape_markdown(title.name)}**, the best version there is?",
+            f"Download **{as_text(title.name)}**, the best version there is?",
             view=ActView(*buttons),
         )
 
@@ -111,7 +110,7 @@ class DownloadActions(Part):
         if title.tmdb_id is None:
             await reply.say(DOWNLOAD_FAILED_MESSAGE)
             return
-        await reply.busy(f"Looking for the best version of **{escape_markdown(title.name)}**...")
+        await reply.busy(f"Looking for the best version of **{as_text(title.name)}**...")
         result = await self._client.download_best(
             BestDownloadRequest(
                 media_type=title.media_type,
@@ -138,7 +137,7 @@ class DownloadActions(Part):
         else:
             text = NOT_OUT_YET_TEXT if result.not_out_yet else NOTHING_GOOD_TEXT
             await reply.say(
-                text.format(name=escape_markdown(title.name)),
+                text.format(name=as_text(title.name)),
                 view=ActView(ActButton(CHOOSE_LABEL, partial(self._choose, title=title))),
             )
 
@@ -158,7 +157,7 @@ class DownloadActions(Part):
         )
         await reply.say(
             f"No {looked_for} found. The best is **{offer.resolution}**: "
-            f"{escape_markdown(offer.release_name)}, {format_size(offer.size_bytes)}, "
+            f"{as_text(offer.release_name)}, {format_size(offer.size_bytes)}, "
             f"{offer.seeders} seeders.{replaces}",
             view=ActView(
                 ActButton(
@@ -200,8 +199,10 @@ class DownloadActions(Part):
         """The list of versions; for a show, first of what."""
         reply.talk.title = title
         if title.is_show and title.season is None:
-            whole = Option("Whole series", act=partial(self._choose, title=title))
-            await self._actions.episodes.pick_season(reply, title, self.choose, first=(whole,))
+            whole = Option(
+                "Whole series", act=partial(self._choose, title=replace(title, episode=None))
+            )
+            await self._actions.episodes.pick_season(reply, title, self.choose, last=(whole,))
             return
         await self._choose(reply, title=title)
 
@@ -211,7 +212,7 @@ class DownloadActions(Part):
     async def versions(
         self, reply: Reply, title: Title, *, redo_job_id: str | None = None, note: str = ""
     ) -> None:
-        await reply.busy(f"Searching for versions of **{escape_markdown(title.name)}**...")
+        await reply.busy(f"Searching for versions of **{as_text(title.name)}**...")
         typed = title.typed
         response = await self._client.search_torrents(
             torrent_query(title.title, title.year, title.media_type),
@@ -229,7 +230,7 @@ class DownloadActions(Part):
             resolution: [r for r in results if r.file_url.startswith(_LINK_PREFIXES)]
             for resolution, results in response.data.items()
         }
-        text = f"Versions of **{escape_markdown(title.name)}**:"
+        text = f"Versions of **{as_text(title.name)}**:"
         if any(r.title_match is not False for results in found.values() for r in results):
             found = {
                 resolution: [r for r in results if r.title_match is not False]
@@ -248,7 +249,7 @@ class DownloadActions(Part):
             for result in self._best_seeded(results)
         ]
         if not options:
-            await reply.say(_NO_TORRENTS_TEXT.format(name=escape_markdown(title.name)))
+            await reply.say(_NO_TORRENTS_TEXT.format(name=as_text(title.name)))
             return
         await reply.offer(f"{text}{note}", options, placeholder="Choose a version to download...")
 
@@ -260,27 +261,24 @@ class DownloadActions(Part):
         self, title: Title, resolution: str, result: TorrentResult, redo_job_id: str | None
     ) -> Option:
         release = Release(title, result.file_name, result.file_url, redo_job_id)
+        details = torrent_details(result)
+        ask = partial(self._confirm_release, release=release, details=details)
         return Option(
             label=f"{resolution} - {result.file_name}",
-            details=torrent_details(result),
-            act=partial(self.submit, release=release),
-            by_text=partial(
-                self._confirm_release, release=release, details=torrent_details(result)
-            ),
+            details=details,
+            # A redo deletes the original download, so even a pick asks.
+            act=partial(self.submit, release=release) if redo_job_id is None else ask,
+            by_text=ask,
         )
 
     async def _confirm_release(self, reply: Reply, *, release: Release, details: str) -> None:
-        await reply.say(
-            f"Download **{escape_markdown(release.name)}**?\n{details}",
-            view=ActView(
-                ActButton(
-                    DOWNLOAD_LABEL,
-                    partial(self.submit, release=release),
-                    once=True,
-                    style=discord.ButtonStyle.primary,
-                )
-            ),
-        )
+        text = f"Download **{as_text(release.name)}**?\n{details}"
+        label, style = DOWNLOAD_LABEL, discord.ButtonStyle.primary
+        if release.redo_job_id is not None:
+            text += f"\n**It replaces the download of {as_text(release.title.name)}.**"
+            label, style = REPLACE_LABEL, discord.ButtonStyle.danger
+        submit = partial(self.submit, release=release)
+        await reply.say(text, view=ActView(ActButton(label, submit, once=True, style=style)))
 
     async def submit(
         self, reply: Reply, *, release: Release, existing: ExistingCopy = ExistingCopy.ASK
@@ -323,7 +321,7 @@ class DownloadActions(Part):
 
     async def _say_started(self, reply: Reply, release_name: str) -> None:
         await reply.say(
-            f"Download started: **{escape_markdown(release_name)}**",
+            f"Download started: **{as_text(release_name)}**",
             view=ActView(ActButton("Progress", self._actions.status.transfers)),
         )
 

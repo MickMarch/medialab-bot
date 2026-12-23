@@ -59,6 +59,8 @@ class Option:
     """What naming it in a message does, when picking it already starts something."""
     title: "Title | None" = None
     """The title it stands for, so "follow the second one" works."""
+    number: int | None = None
+    """The season or episode it is, which "2" means before the second entry."""
 
     async def named(self, reply: "Reply") -> None:
         """Written about, not pressed: never starts anything."""
@@ -135,7 +137,7 @@ class Reply:
     ) -> None:
         """A list to pick from, by the menu or by writing "the second one"."""
         options = options[:MAX_OPTIONS]
-        self.talk.options = tuple(options)
+        self.talk.now_about(options)
         view = PickView(options, placeholder)
         for button in buttons:
             view.add_item(button)

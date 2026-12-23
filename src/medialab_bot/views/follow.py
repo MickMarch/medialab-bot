@@ -31,6 +31,8 @@ QUALITY_LABELS = {
     ),
 }
 NEW_ONLY_LABEL = "New episodes only, from today"
+# The gateway keeps the day it started when this was chosen before.
+STILL_NEW_ONLY_LABEL = "New episodes only"
 BEGINNING_LABEL = "From the beginning"
 _NEW_ONLY, _BEGINNING = "new", "beginning"
 _FIXED_STARTS = 2
@@ -161,7 +163,7 @@ class FollowForm(PrivateView):
         )
         return _Field(
             [
-                discord.SelectOption(label=NEW_ONLY_LABEL, value=_NEW_ONLY),
+                discord.SelectOption(label=self._new_only_label(), value=_NEW_ONLY),
                 discord.SelectOption(label=BEGINNING_LABEL, value=_BEGINNING),
                 *(
                     discord.SelectOption(label=f"From season {number}", value=str(number))
@@ -171,6 +173,11 @@ class FollowForm(PrivateView):
             chosen,
             lambda value: self._with(start=self._start(value)),
         )
+
+    def _new_only_label(self) -> str:
+        follow = self.options.current.follow if self.options.current is not None else None
+        since_then = follow is not None and follow.start.mode is FollowStartMode.NEW_ONLY
+        return STILL_NEW_ONLY_LABEL if since_then else NEW_ONLY_LABEL
 
     @staticmethod
     def _start(value: str) -> FollowStart:

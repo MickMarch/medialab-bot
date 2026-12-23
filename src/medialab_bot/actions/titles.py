@@ -5,17 +5,18 @@ from dataclasses import replace
 from functools import partial
 
 import discord
-from discord.utils import escape_markdown
 from medialab_contracts import Video
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part, TitleAct
 from medialab_bot.embeds import title_embed
+from medialab_bot.format import as_text
 from medialab_bot.matching import among, find_titles, the_one
 from medialab_bot.phrases import Wanted, as_title
 from medialab_bot.titles import Title
 from medialab_bot.views.base import ActButton, ActView, Option, Reply
 
 NO_TITLE_YET_MESSAGE = "Which title? Write its name too, for example `download dune`."
+NO_SEASONS_IN_A_MOVIE_TEXT = "**{name}** is a movie, so it has no seasons. Write the show's name."
 NOTHING_FOUND_TEXT = "Nothing found for **{name}**. Try another spelling."
 WHICH_ONE_TEXT = "Which one?"
 LOOK_IT_UP_LABEL = "Search for it"
@@ -35,11 +36,13 @@ class TitleActions(Part):
                 await option.named(reply)
             elif title is None:
                 await self.ask_for_name(reply)
+            elif not title.is_show and (wanted.season, wanted.episode) != (None, None):
+                await reply.say(NO_SEASONS_IN_A_MOVIE_TEXT.format(name=as_text(title.name)))
             else:
                 await (act or self.card)(reply, title)
             return True
 
-        await reply.busy(f"Searching for **{escape_markdown(wanted.text)}**...")
+        await reply.busy(f"Searching for **{as_text(wanted.text)}**...")
         titles = await find_titles(self._client, wanted)
         if titles is None:
             await reply.say(NO_ANSWER_MESSAGE)
@@ -47,14 +50,14 @@ class TitleActions(Part):
         titles = [title.narrowed(wanted) for title in titles]
         if not titles:
             if act is not None:
-                await reply.say(NOTHING_FOUND_TEXT.format(name=escape_markdown(wanted.text)))
+                await reply.say(NOTHING_FOUND_TEXT.format(name=as_text(wanted.text)))
             return False
         is_open = act is None and wanted.season is None and wanted.year is None
-        one = titles[0] if len(titles) == 1 else None if is_open else the_one(titles, wanted)
+        one = None if is_open and len(titles) > 1 else the_one(titles, wanted)
         if one is not None:
             await (act or self.card)(reply, one)
             return True
-        heading = f"Results for **{escape_markdown(wanted.text)}**:" if is_open else WHICH_ONE_TEXT
+        heading = f"Results for **{as_text(wanted.text)}**:" if is_open else WHICH_ONE_TEXT
         await self.offer(reply, titles, act, heading)
         return True
 
@@ -72,10 +75,16 @@ class TitleActions(Part):
             return None, talk.title.narrowed(wanted) if talk.title is not None else None
         if wanted.position is None or not talk.options:
             return None
-        index = wanted.position - 1 if wanted.position > 0 else wanted.position
-        if not -len(talk.options) <= index < len(talk.options):
-            return None
-        option = talk.options[index]
+        if wanted.is_number and any(o.number is not None for o in talk.options):
+            numbered = [o for o in talk.options if o.number == wanted.position]
+            if len(numbered) != 1:
+                return None
+            option = numbered[0]
+        else:
+            index = wanted.position - 1 if wanted.position > 0 else wanted.position
+            if not -len(talk.options) <= index < len(talk.options):
+                return None
+            option = talk.options[index]
         return option, option.title.narrowed(wanted) if option.title is not None else None
 
     @staticmethod
@@ -89,11 +98,28 @@ class TitleActions(Part):
         them when it refers to a title nobody mentioned."""
         settled = self._from_talk(reply, wanted)
         if settled is None:
-            return among(items, wanted, as_title), wanted.name
+            found = [
+                item
+                for item in among(items, wanted, as_title)
+                if as_title(item).covers(wanted.season, wanted.episode)
+            ]
+            return found, wanted.called
         _, title = settled
         if title is None:
-            return None, wanted.name
-        return [item for item in items if as_title(item).is_same_as(title)], title.name
+            return None, wanted.called
+        if not title.is_show and (wanted.season, wanted.episode) != (None, None):
+            return [], f"{title.name}, {wanted.text}"
+        return [
+            item
+            for item in items
+            if (known := as_title(item)).is_same_as(title)
+            and known.covers(title.season, title.episode)
+        ], title.name
+
+    def settled(self, reply: Reply, wanted: Wanted) -> Title | None:
+        """The title "it" or "the second one" means, with its season and episode."""
+        found = self._from_talk(reply, wanted)
+        return found[1] if found is not None else None
 
     async def find_among[T](
         self,
@@ -115,10 +141,9 @@ class TitleActions(Part):
             await act(reply, found[0])
             return
         if not found:
-            settled = self._from_talk(reply, wanted)
-            known = settled[1] if settled is not None else None
+            known = self.settled(reply, wanted)
             look = ActButton(LOOK_IT_UP_LABEL, partial(self._look_up, wanted=wanted, title=known))
-            await reply.say(nothing.format(name=escape_markdown(name)), view=ActView(look))
+            await reply.say(nothing.format(name=as_text(name)), view=ActView(look))
             return
         await reply.offer(
             WHICH_ONE_TEXT,
@@ -142,8 +167,11 @@ class TitleActions(Part):
     async def _look_up(self, reply: Reply, *, wanted: Wanted, title: Title | None) -> None:
         if title is not None and title.tmdb_id is not None:
             await self.card(reply, title)
-        elif not await self.find(reply, as_title(wanted.name).wanted or wanted):
-            await reply.say(NOTHING_FOUND_TEXT.format(name=escape_markdown(wanted.name)))
+            return
+        if title is not None:
+            wanted = as_title(title.title).wanted or wanted
+        if not await self.find(reply, wanted):
+            await reply.say(NOTHING_FOUND_TEXT.format(name=as_text(wanted.called)))
 
     async def offer(
         self,
@@ -231,8 +259,6 @@ class TitleActions(Part):
                 return
             found = response.videos
         if not found:
-            await reply.say(_NO_TRAILER_TEXT.format(name=title.name))
+            await reply.say(_NO_TRAILER_TEXT.format(name=as_text(title.name)))
             return
-        await reply.say(
-            f"{escape_markdown(found[0].name)}\n{_YOUTUBE_URL.format(key=found[0].key)}"
-        )
+        await reply.say(f"{as_text(found[0].name)}\n{_YOUTUBE_URL.format(key=found[0].key)}")

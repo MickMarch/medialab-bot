@@ -38,7 +38,7 @@ class MedialabBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         # Known by their ids, so the menu in an old message works after a restart.
-        self.add_view(MenuView(self.actions))
+        self.add_view(MenuView(self.actions, timeout=None))
         self.add_view(OpenMenuView(self.actions))
         await self.add_cog(
             NotificationsCog(

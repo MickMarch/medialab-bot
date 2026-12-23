@@ -68,14 +68,16 @@ the command words do not matter; a title goes to TMDB as it is written.
 
 - **Writing never starts, stops or deletes anything.** The bot shows what it
   understood with a button to do it. Only what is easy to undo happens at once:
-  pause, resume, check now, messages on or off.
+  pause, resume, check now, messages on or off. A name that only resembles one on
+  the list is asked about first.
 - **It remembers** the last list and title of each person for 30 minutes, so `the
   first one`, `season 2` and `download it` work. A restart forgets them.
 - **A title that reads like a command** ("Get Out") is found when TMDB knows it by
   exactly that name. Otherwise the answer has a **Search instead** button, and text
   in quotes or after `search` is always a title.
 - **What it misses:** once a day the log counts commands, titles, small talk and
-  messages not understood. It never logs what was written.
+  messages not understood. The bot never logs what was written; the gateway
+  logs its requests, search text included, like those of the web UI.
 
 ## The menu
 

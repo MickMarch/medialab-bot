@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass, replace
 
-from discord.utils import escape_markdown
 from medialab_contracts import (
     DiscoverItem,
     FollowStart,
@@ -15,6 +14,7 @@ from medialab_contracts import (
 
 from medialab_bot.constants import IN_LIBRARY_MARKER
 from medialab_bot.embeds import display_title, watchlist_marker
+from medialab_bot.format import as_text
 from medialab_bot.media import from_tmdb_media_type
 from medialab_bot.phrases import Wanted
 from medialab_bot.schemas.jobs import JobView
@@ -68,6 +68,13 @@ class Title:
     def name_without_scope(self) -> str:
         return display_title(self.title, self.year)
 
+    def covers(self, season: int | None, episode: int | None) -> bool:
+        """Whether this holds, or is part of, that season or episode. No season
+        is the whole show."""
+        return (self.season is None or season in (None, self.season)) and (
+            self.episode is None or episode in (None, self.episode)
+        )
+
     def part(self, season: int, episode: int | None = None) -> "Title":
         return replace(self, season=season, episode=episode)
 
@@ -84,15 +91,17 @@ class Title:
 
     @property
     def list_line(self) -> str:
-        return _SEPARATOR.join([escape_markdown(self.name), self.details])
+        return _SEPARATOR.join([as_text(self.name), self.details])
 
     def narrowed(self, wanted: Wanted) -> "Title":
         """This title with the season, episode, resolution and start that were
         written; what was not written stays."""
         season, episode = self.season, self.episode
         if self.is_show and wanted.season is not None:
-            season, episode = wanted.season, wanted.episode
-        elif self.is_show and wanted.episode is not None and season is not None:
+            # "Episode 2", asked which season, "season 1": still episode 2.
+            pending = episode if season is None else None
+            season, episode = wanted.season, wanted.episode or pending
+        elif self.is_show and wanted.episode is not None:
             episode = wanted.episode
         return replace(
             self,
