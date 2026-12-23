@@ -1,4 +1,4 @@
-"""/delete: pick a job, see exactly what would be removed, confirm once."""
+"""Delete: pick a job, see exactly what would be removed, confirm once."""
 
 import discord
 
@@ -6,6 +6,7 @@ from medialab_bot.client import OrchestratorClient
 from medialab_bot.constants import DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH
 from medialab_bot.schemas.deletion import DeletionPlan
 from medialab_bot.schemas.jobs import JobView
+from medialab_bot.views.base import PrivateView
 
 CONFIRM_TIMEOUT_SECONDS = 60.0
 _MAX_LISTED_PATHS = 15
@@ -56,7 +57,7 @@ def render_plan(plan: DeletionPlan) -> str:
     return "\n".join(lines)
 
 
-class DeleteConfirmView(discord.ui.View):
+class DeleteConfirmView(PrivateView):
     """Red Delete plus Cancel, valid for a minute."""
 
     def __init__(self, client: OrchestratorClient, job_id: str) -> None:
@@ -66,23 +67,21 @@ class DeleteConfirmView(discord.ui.View):
 
     @discord.ui.button(label="Delete", style=discord.ButtonStyle.danger)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         job = await self._client.delete_job(self._job_id)
         self.stop()
         if job is None:
-            await interaction.followup.send("Delete failed; nothing was changed.", ephemeral=True)
+            await interaction.followup.send("Delete failed; nothing was changed.")
             return
-        await interaction.followup.send(
-            f"Deleted job `{self._job_id}` - now **{job.status}**.", ephemeral=True
-        )
+        await interaction.followup.send(f"Deleted job `{self._job_id}` - now **{job.status}**.")
 
     @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         self.stop()
-        await interaction.response.send_message("Cancelled; nothing was changed.", ephemeral=True)
+        await interaction.response.send_message("Cancelled; nothing was changed.")
 
 
-class DeleteSelectView(discord.ui.View):
+class DeleteSelectView(PrivateView):
     """Pick the job to delete; the next message shows the plan and asks."""
 
     def __init__(self, client: OrchestratorClient, jobs: list[JobView]) -> None:
@@ -106,15 +105,15 @@ class DeleteSelectView(discord.ui.View):
             job_id = interaction.data["values"][0]
         except (KeyError, IndexError):
             await interaction.response.send_message(
-                "Something went wrong with your selection. Please try again.", ephemeral=True
+                "Something went wrong with your selection. Please try again."
             )
             return
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         plan = await self._client.deletion_plan(job_id)
         if plan is None:
-            await interaction.followup.send("Could not fetch the deletion plan.", ephemeral=True)
+            await interaction.followup.send("Could not fetch the deletion plan.")
             return
-        kwargs: dict = {"content": render_plan(plan), "ephemeral": True}
+        kwargs: dict = {"content": render_plan(plan)}
         if not plan.refused:
             kwargs["view"] = DeleteConfirmView(self._client, job_id)
         await interaction.followup.send(**kwargs)

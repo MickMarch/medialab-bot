@@ -1,13 +1,13 @@
 # medialab-bot
 
-Discord slash-command UI for the [medialab](https://github.com/MickMarch/medialab)
+Private Discord UI for the [medialab](https://github.com/MickMarch/medialab)
 suite. A thin UI layer: it talks to exactly one service, the
 medialab-orchestrator gateway, and holds no business logic or server-side
 state.
 
 ```
 Discord user
-    | slash command
+    | private message, buttons
 medialab-bot (discord.py)
     | HTTP + X-API-Key
 medialab-orchestrator (gateway) --> torrent-downloader, medialab-jellyfin
@@ -25,32 +25,54 @@ cp .env.example .env     # then fill in the values
 uv run medialab-bot
 ```
 
-`.env.example` documents every variable. The bot needs the token, the guild
-id to register commands against, and the orchestrator URL + key.
+`.env.example` documents every variable. The bot needs the token, the id of the
+server it lives in, and the orchestrator URL + key.
 
-Invite the bot with OAuth2 scopes `bot` + `applications.commands` and
-permissions `Send Messages`, `Embed Links`.
+In the Developer Portal: turn **Public Bot** off, leave the privileged intents
+off, and leave the description empty (it is public, like the name and picture).
+Invite the bot with the OAuth2 scope `bot` and the permissions `Send Messages`,
+`Embed Links`. It needs a server in common with everyone who writes to it.
 
 The bot runs as a container from the workspace `docker-compose.yml`; see the
 [workspace README](../README.md).
 
-## Commands
+## Who may use it
 
-| Command | Description | Gateway routes used |
+Only people approved in the web UI, under Settings > Discord people. A person
+writes anything to the bot in a private message, appears there, and is let in
+with **Approve**; the bot then says hello. The first person is approved the same
+way. **Remove** takes effect at their next message or button press.
+
+Everyone else, and everyone inside a server, gets one of about 100 rude lines
+that say nothing about what the bot does, at most one per person every 10
+seconds. The bot registers no commands, because Discord shows a bot's commands to
+everyone who shares a server with it.
+
+When the gateway does not answer, the last list it gave counts.
+
+## What you can write
+
+| Write | What happens | Gateway routes used |
 |---|---|---|
-| `/search <query>` | TMDB search (options marked `in Jellyfin` / `auto` / `paused`), then title (shown with its poster) -> (season/episode scope for shows) -> torrent pick -> download. A movie that is in the library already asks **Keep both** or **Replace**. The only download path. | `GET /search/tmdb`, `GET /search/tmdb/{movie\|show}/{id}`, `GET /search/torrents`, `POST /download` |
-| `/popular type:<movie\|show> [genre]` | Trending titles (top `SELECT_MAX_RESULTS`, `title (year) - rating`, marked `in Jellyfin` / `auto` / `paused`), optionally narrowed to one genre (autocompleted). Pick one to see its poster and overview, then **Download** (same scope and torrent steps as `/search`), or **Auto-download** / **Stop auto-download** (one tap with the defaults: new episodes only for a show, the home release for a movie, at 1080p). Ephemeral. | `GET /discover/{movie\|show}`, `GET /discover/{movie\|show}/genres`, `PUT /watchlist/{movie\|show}/{id}`, `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow` |
-| `/watchlist [type:<movie\|show>]` | Everything that downloads automatically (also edited from the web UI), optionally one type, with `paused` and a show's last submitted episode. Pick a title for **Download** or **Stop auto-download**. Other controls (options, pause, check now, episode view, retry) are web only. Ephemeral. | `GET /watchlist`, `PUT /watchlist/{movie\|show}/{id}`, `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow` |
-| `/transfers` | Live transfers merged with pipeline job rows. | `GET /transfers` |
-| `/jobs [status]` | Pipeline lifecycle view; downloading jobs show a text progress bar with percent and ETA. Retry and Dismiss controls for `FAILED` and `NEEDS_ATTENTION` jobs; Dismiss closes a job without touching files. | `GET /jobs`, `POST /jobs/{id}/retry`, `POST /jobs/{id}/dismiss` |
-| `/storage` | Disk usage. | `GET /storage` |
-| `/delete` | Undo a download at any stage. Three steps: pick it (`Title (Year)`, then status, date and release name so copies differ), review the exact paths, press the red Delete button (60 s). Nothing is touched before that button. Ephemeral. | `GET /jobs`, `GET /jobs/{id}/deletion-plan`, `DELETE /jobs/{id}` |
-| `/stop-seeding` | Pause every completed (seeding) torrent; downloads untouched. Ephemeral. | `POST /transfers/stop-seeding` |
-| `/notifications on` | Private messages when new media is ready. Sends one at once to check that they arrive; if they are blocked, nothing is turned on and the reply says how to allow them. Ephemeral. | `PUT /notices/recipients/{id}` |
-| `/notifications off` | Stops them. Ephemeral. | `DELETE /notices/recipients/{id}` |
-| `/settings show` | Every service's runtime settings with the effective value; overrides marked. Ephemeral. | `GET /settings` |
-| `/settings set <service> <key> <value>` | Override one setting (service and key autocompleted from the gateway). The reply states the new value and when it applies; a refused value (unknown key, out of bounds) says so. Ephemeral. | `PUT /settings/{service}/{key}` |
-| `/settings reset <service> <key>` | Drop the override; the reply states the restored value and when it applies. Ephemeral. | `DELETE /settings/{service}/{key}` |
+| A title | TMDB search (options marked `in Jellyfin` / `auto` / `paused`), then title (shown with its poster) -> (season/episode scope for shows) -> torrent pick -> download. A movie that is in the library already asks **Keep both** or **Replace**. | `GET /search/tmdb`, `GET /search/tmdb/{movie\|show}/{id}`, `GET /search/torrents`, `POST /download` |
+| `menu`, `help`, `hi`, `hello`, `hey`, `start`, `?`, or anything that starts with `/` | The menu | none |
+
+## The menu
+
+| Button | Description | Gateway routes used |
+|---|---|---|
+| Popular | Movies or shows, then trending titles (top `SELECT_MAX_RESULTS`), optionally one genre. Pick one to see its poster and overview, then **Download**, or **Auto-download** / **Stop auto-download** (one tap with the defaults: new episodes only for a show, the home release for a movie, at 1080p). | `GET /discover/{movie\|show}`, `GET /discover/{movie\|show}/genres`, `PUT /watchlist/{movie\|show}/{id}`, `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow` |
+| Watchlist | Everything that downloads automatically: movies, shows or both. Other controls are web only. | `GET /watchlist` and the routes above |
+| Downloads | Live transfers merged with pipeline job rows. | `GET /transfers` |
+| Jobs | Latest, downloading, needing attention or failed. Retry and Dismiss for the last two. | `GET /jobs`, `POST /jobs/{id}/retry`, `POST /jobs/{id}/dismiss` |
+| Storage | Disk usage. | `GET /storage` |
+| Stop seeding | Pause every completed (seeding) torrent; downloads untouched. | `POST /transfers/stop-seeding` |
+| Delete | Undo a download at any stage. Pick it, review the exact paths, press the red Delete button (60 s). Nothing is touched before that button. | `GET /jobs`, `GET /jobs/{id}/deletion-plan`, `DELETE /jobs/{id}` |
+| Messages on/off | Private messages when new media is ready. | `PUT /notices/recipients/{id}`, `DELETE /notices/recipients/{id}` |
+
+The menu works for good, also after a restart. Other buttons stop working after
+an hour or a restart; open the menu again. Runtime settings are changed in the
+web UI.
 
 All routes are under `/api/v1` on the orchestrator. Rate-limit `429`s carry
 `Retry-After` and are surfaced to the user. Startup logs the gateway's
@@ -59,8 +81,8 @@ state to the gateway (`POST /credentials/discord_token`), the one credential the
 workers cannot check; a refused token is reported as `invalid` before the process
 exits.
 
-Deferred: `/similar` (awaits a TMDB passthrough on the gateway);
-`/torrent` raw search without TMDB (tracked as
+Deferred: similar titles (awaits a TMDB passthrough on the gateway);
+raw torrent search without TMDB (tracked as
 [MickMarch/medialab#26](https://github.com/MickMarch/medialab/issues/26)).
 
 ## Development

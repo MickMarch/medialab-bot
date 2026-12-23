@@ -1,9 +1,10 @@
 from unittest.mock import AsyncMock
 
+import discord
 import pytest
 from medialab_contracts import ExistingCopy, MediaType, PosterSize, WatchlistKind, poster_url
 
-from medialab_bot.cogs.search import SearchCog
+from medialab_bot.actions.search import NO_ANSWER_MESSAGE, NO_RESULTS_MESSAGE, SearchActions
 from medialab_bot.constants import AUTO_MARKER, IN_LIBRARY_MARKER, PAUSED_MARKER
 from medialab_bot.schemas.downloads import DownloadResponse
 from medialab_bot.schemas.errors import GatewayError
@@ -12,7 +13,7 @@ from medialab_bot.schemas.tmdb import TmdbSearchResponse, TmdbSearchResult
 from medialab_bot.schemas.torrents import TorrentResult, TorrentSearchResponse
 from medialab_bot.views.tmdb import TmdbSelectMenu
 from medialab_bot.views.torrent import TorrentSelectMenu
-from tests.helpers import make_interaction
+from tests.helpers import make_channel, make_interaction
 
 _JOB = JobView(
     id="job-abc",
@@ -99,54 +100,40 @@ def _torrent_view(
 # --- /search command ---
 
 
-@pytest.mark.asyncio
-async def test_search_defers_before_api_call(mock_client, mock_config):
-    mock_client.search_tmdb = AsyncMock(return_value=_make_tmdb_response([_make_tmdb_result()]))
-    cog = SearchCog(mock_client, mock_config)
-    interaction = make_interaction()
-
-    await cog.search.callback(cog, interaction, query="dune")
-
-    interaction.response.defer.assert_awaited_once()
+def _search_actions(mock_client, mock_config) -> SearchActions:
+    return SearchActions(mock_client, mock_config, lambda: discord.ui.Button(label="Menu"))
 
 
 @pytest.mark.asyncio
-async def test_search_sends_searching_message_then_edits_with_view(mock_client, mock_config):
+async def test_search_says_so_at_once_then_shows_the_titles_and_the_menu(mock_client, mock_config):
     mock_client.search_tmdb = AsyncMock(return_value=_make_tmdb_response([_make_tmdb_result()]))
-    cog = SearchCog(mock_client, mock_config)
-    interaction = make_interaction()
+    channel = make_channel()
 
-    await cog.search.callback(cog, interaction, query="dune")
+    await _search_actions(mock_client, mock_config).search(channel, "dune")
 
     mock_client.search_tmdb.assert_awaited_once_with("dune")
-    interaction.followup.send.assert_awaited_once()
-    message = interaction.followup.send.return_value
-    message.edit.assert_awaited_once()
-    assert message.edit.call_args.kwargs.get("view") is not None
+    channel.send.assert_awaited_once()
+    view = channel.send.return_value.edit.await_args.kwargs["view"]
+    assert isinstance(view, TmdbSelectMenu)
+    assert view.children[-1].label == "Menu"
 
 
 @pytest.mark.asyncio
-async def test_search_edits_message_with_error_on_empty_results(mock_client, mock_config):
-    mock_client.search_tmdb = AsyncMock(return_value=_make_tmdb_response([]))
-    cog = SearchCog(mock_client, mock_config)
-    interaction = make_interaction()
-
-    await cog.search.callback(cog, interaction, query="xyzzy")
-
-    message = interaction.followup.send.return_value
-    message.edit.assert_awaited_once()
+async def test_search_tells_nothing_found_from_no_answer(mock_client, mock_config):
+    mock_client.search_tmdb = AsyncMock(side_effect=[_make_tmdb_response([]), None])
+    actions = _search_actions(mock_client, mock_config)
+    for text in (NO_RESULTS_MESSAGE, NO_ANSWER_MESSAGE):
+        channel = make_channel()
+        await actions.search(channel, "xyzzy")
+        channel.send.return_value.edit.assert_awaited_once_with(content=text)
 
 
 @pytest.mark.asyncio
-async def test_search_edits_message_with_error_on_client_none(mock_client, mock_config):
+async def test_a_title_cannot_format_the_reply(mock_client, mock_config):
     mock_client.search_tmdb = AsyncMock(return_value=None)
-    cog = SearchCog(mock_client, mock_config)
-    interaction = make_interaction()
-
-    await cog.search.callback(cog, interaction, query="dune")
-
-    message = interaction.followup.send.return_value
-    message.edit.assert_awaited_once()
+    channel = make_channel()
+    await _search_actions(mock_client, mock_config).search(channel, "**x**")
+    assert r"\*\*x\*\*" in channel.send.await_args.args[0]
 
 
 # --- TmdbSelectMenu ---
@@ -238,7 +225,6 @@ async def test_tmdb_select_handles_malformed_data(mock_client, mock_config):
     await view.select.callback(interaction)
 
     interaction.response.send_message.assert_awaited_once()
-    assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
 
 
 # --- TorrentSelectMenu ---
@@ -317,7 +303,7 @@ async def test_torrent_select_groups_all_resolutions(mock_client, mock_config):
 
 
 @pytest.mark.asyncio
-async def test_torrent_select_sends_ephemeral_confirm_on_success(mock_client, mock_config):
+async def test_torrent_select_sends_confirm_on_success(mock_client, mock_config):
     groups = {"1080p": [_make_torrent_result(magnet="magnet:?xt=urn:btih:abc")]}
     mock_client.download = AsyncMock(return_value=DownloadResponse(status="success", job=_JOB))
     view = _torrent_view(groups, mock_client, mock_config)
@@ -328,11 +314,10 @@ async def test_torrent_select_sends_ephemeral_confirm_on_success(mock_client, mo
 
     interaction.response.defer.assert_awaited_once()
     interaction.followup.send.assert_awaited_once()
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 @pytest.mark.asyncio
-async def test_torrent_select_sends_ephemeral_error_on_download_failure(mock_client, mock_config):
+async def test_torrent_select_sends_error_on_download_failure(mock_client, mock_config):
     groups = {"1080p": [_make_torrent_result(magnet="magnet:?xt=urn:btih:abc")]}
     mock_client.download = AsyncMock(return_value=None)
     view = _torrent_view(groups, mock_client, mock_config)
@@ -343,7 +328,6 @@ async def test_torrent_select_sends_ephemeral_error_on_download_failure(mock_cli
 
     interaction.response.defer.assert_awaited_once()
     interaction.followup.send.assert_awaited_once()
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 @pytest.mark.asyncio
@@ -356,7 +340,6 @@ async def test_torrent_select_handles_malformed_value(mock_client, mock_config):
     await view.select.callback(interaction)
 
     interaction.response.send_message.assert_awaited_once()
-    assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
 
 
 # --- state threading: tmdb_id + media_type flow TMDB pick -> torrent pick ---
@@ -582,7 +565,6 @@ async def test_torrent_select_explains_a_failed_download_when_vpn_is_not_bound(
 
     message = interaction.followup.send.call_args.args[0]
     assert "VPN" in message
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 @pytest.mark.asyncio
@@ -604,7 +586,6 @@ async def test_torrent_select_shows_the_detail_for_a_retryable_code(mock_client,
 
     message = interaction.followup.send.call_args.args[0]
     assert "could not be reached" in message
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
     mock_client.health.assert_not_awaited()
 
 

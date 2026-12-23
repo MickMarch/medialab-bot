@@ -11,6 +11,7 @@ from medialab_bot.format import format_size
 from medialab_bot.schemas.downloads import DownloadResponse
 from medialab_bot.schemas.errors import GatewayError
 from medialab_bot.schemas.torrents import TorrentResult
+from medialab_bot.views.base import PrivateView
 
 
 def torrent_query(title: str, year: str, media_type: MediaType) -> str:
@@ -106,7 +107,7 @@ KEEP_BOTH_LABEL = "Keep both"
 REPLACE_LABEL = "Replace"
 
 
-class CopyChoiceView(discord.ui.View):
+class CopyChoiceView(PrivateView):
     """The movie is in the library already: keep both, or replace the old copy."""
 
     def __init__(self, menu: "TorrentSelectMenu", result: TorrentResult) -> None:
@@ -129,7 +130,7 @@ class CopyChoiceView(discord.ui.View):
         await self._answer(interaction, ExistingCopy.REPLACE)
 
 
-class TorrentSelectMenu(discord.ui.View):
+class TorrentSelectMenu(PrivateView):
     def __init__(
         self,
         groups: dict[str, list[TorrentResult]],
@@ -178,7 +179,6 @@ class TorrentSelectMenu(discord.ui.View):
         except (KeyError, IndexError, ValueError):
             await interaction.response.send_message(
                 "Something went wrong with your selection. Please try again.",
-                ephemeral=True,
             )
             return
 
@@ -187,11 +187,10 @@ class TorrentSelectMenu(discord.ui.View):
         if not (result.file_url.startswith("magnet:") or result.file_url.startswith("http")):
             await interaction.response.send_message(
                 "Invalid torrent link. Please try a different result.",
-                ephemeral=True,
             )
             return
 
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         await self.submit(interaction, result)
 
     async def submit(
@@ -210,18 +209,15 @@ class TorrentSelectMenu(discord.ui.View):
             existing=existing,
         )
         if isinstance(response, GatewayError) and response.code == COPY_IN_LIBRARY_CODE:
-            await interaction.followup.send(
-                response.detail, view=CopyChoiceView(self, result), ephemeral=True
-            )
+            await interaction.followup.send(response.detail, view=CopyChoiceView(self, result))
             return
         if not isinstance(response, DownloadResponse):
-            await interaction.followup.send(await self._failure_message(response), ephemeral=True)
+            await interaction.followup.send(await self._failure_message(response))
             return
 
         await interaction.followup.send(
             f"Download started: **{result.file_name}**\n"
-            f"Track it with `/jobs` (job `{response.job.id}`).",
-            ephemeral=True,
+            f"Track it under Jobs in the menu (job `{response.job.id}`).",
         )
 
     async def _failure_message(self, refusal: GatewayError | None) -> str:

@@ -1,10 +1,8 @@
 import asyncio
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from discord import app_commands
 from medialab_contracts import (
     DEFAULT_FOLLOW_RESOLUTION,
     DiscoverItem,
@@ -26,10 +24,9 @@ from medialab_contracts import (
     poster_url,
 )
 
-from medialab_bot.cogs.discover import DiscoverCog
+from medialab_bot.actions.discover import DiscoverActions, GenreSelect
 from medialab_bot.constants import (
     AUTO_MARKER,
-    DISCORD_AUTOCOMPLETE_MAX_CHOICES,
     PAUSED_MARKER,
 )
 from medialab_bot.views.discover import (
@@ -42,8 +39,7 @@ from tests.helpers import make_interaction
 
 _NOW = datetime(2026, 9, 27, tzinfo=UTC)
 _POSTER = "/dune.jpg"
-_MOVIE = app_commands.Choice(name="Movie", value=MediaType.MOVIE.value)
-_SHOW = app_commands.Choice(name="Show", value=MediaType.SHOW.value)
+_DRAMA = Genre(id=18, name="Drama")
 _NEW_ONLY_FOLLOW = FollowRequest(
     start=FollowStart(mode=FollowStartMode.NEW_ONLY), resolution=DEFAULT_FOLLOW_RESOLUTION
 )
@@ -121,22 +117,21 @@ def _sent_kwargs(interaction) -> dict:
 @pytest.mark.asyncio
 async def test_popular_passes_type_and_genre_to_client(mock_client, mock_config):
     mock_client.discover = AsyncMock(return_value=_discover([_item()]))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.popular.callback(cog, interaction, media_type=_SHOW, genre=18)
+    await actions.popular(interaction, media_type=MediaType.SHOW, genre=_DRAMA)
 
     interaction.response.defer.assert_awaited_once()
-    assert interaction.response.defer.call_args.kwargs.get("ephemeral") is True
     mock_client.discover.assert_awaited_once_with(MediaType.SHOW, genre=18)
 
 
 @pytest.mark.asyncio
 async def test_popular_without_genre_passes_none(mock_client, mock_config):
     mock_client.discover = AsyncMock(return_value=_discover([_item()]))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
 
-    await cog.popular.callback(cog, make_interaction(), media_type=_MOVIE, genre=None)
+    await actions.popular(make_interaction(), media_type=MediaType.MOVIE, genre=None)
 
     mock_client.discover.assert_awaited_once_with(MediaType.MOVIE, genre=None)
 
@@ -145,13 +140,12 @@ async def test_popular_without_genre_passes_none(mock_client, mock_config):
 async def test_popular_lists_titles_with_rating_and_library_marker(mock_client, mock_config):
     items = [_item(1, "Dune", in_library=True), _item(2, "Arrival")]
     mock_client.discover = AsyncMock(return_value=_discover(items))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.popular.callback(cog, interaction, media_type=_MOVIE, genre=None)
+    await actions.popular(interaction, media_type=MediaType.MOVIE, genre=None)
 
     kwargs = _sent_kwargs(interaction)
-    assert kwargs["ephemeral"] is True
     assert isinstance(kwargs["view"], TitlePickView)
     lines = kwargs["embed"].description.splitlines()
     assert lines[0].startswith("Dune (2021) - 7.8")
@@ -173,10 +167,10 @@ async def test_popular_marks_listed_titles(mock_client, mock_config):
         ),
     ]
     mock_client.discover = AsyncMock(return_value=_discover(items))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.popular.callback(cog, interaction, media_type=_MOVIE, genre=None)
+    await actions.popular(interaction, media_type=MediaType.MOVIE, genre=None)
 
     kwargs = _sent_kwargs(interaction)
     lines = kwargs["embed"].description.splitlines()
@@ -193,10 +187,10 @@ async def test_popular_marks_listed_titles(mock_client, mock_config):
 @pytest.mark.asyncio
 async def test_popular_marks_listed_title_without_kind_as_paused(mock_client, mock_config):
     mock_client.discover = AsyncMock(return_value=_discover([_item(1, on_watchlist=True)]))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.popular.callback(cog, interaction, media_type=_MOVIE, genre=None)
+    await actions.popular(interaction, media_type=MediaType.MOVIE, genre=None)
 
     assert PAUSED_MARKER in _sent_kwargs(interaction)["embed"].description
 
@@ -206,10 +200,10 @@ async def test_popular_caps_at_select_max_results(mock_client, mock_config):
     mock_config.select_max_results = 3
     items = [_item(i, f"T{i}") for i in range(10)]
     mock_client.discover = AsyncMock(return_value=_discover(items))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.popular.callback(cog, interaction, media_type=_MOVIE, genre=None)
+    await actions.popular(interaction, media_type=MediaType.MOVIE, genre=None)
 
     kwargs = _sent_kwargs(interaction)
     assert len(kwargs["view"].select.options) == 3
@@ -219,13 +213,12 @@ async def test_popular_caps_at_select_max_results(mock_client, mock_config):
 @pytest.mark.asyncio
 async def test_popular_tmdb_unavailable_shows_friendly_message(mock_client, mock_config):
     mock_client.discover = AsyncMock(return_value=None)
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.popular.callback(cog, interaction, media_type=_MOVIE, genre=None)
+    await actions.popular(interaction, media_type=MediaType.MOVIE, genre=None)
 
     kwargs = _sent_kwargs(interaction)
-    assert kwargs["ephemeral"] is True
     assert "view" not in kwargs
     assert "try again" in interaction.followup.send.call_args.args[0].lower()
 
@@ -233,80 +226,47 @@ async def test_popular_tmdb_unavailable_shows_friendly_message(mock_client, mock
 @pytest.mark.asyncio
 async def test_popular_empty_list_says_so(mock_client, mock_config):
     mock_client.discover = AsyncMock(return_value=_discover([]))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.popular.callback(cog, interaction, media_type=_MOVIE, genre=None)
+    await actions.popular(interaction, media_type=MediaType.MOVIE, genre=None)
 
     assert "view" not in _sent_kwargs(interaction)
 
 
-# --- genre autocomplete ---
+# --- genre select ---
 
 
-def _genres(*names: str) -> GenresResponse:
-    return GenresResponse(genres=[Genre(id=i, name=n) for i, n in enumerate(names)])
+def _genre_select(interaction) -> GenreSelect | None:
+    items = _sent_kwargs(interaction)["view"].children
+    return next((item for item in items if isinstance(item, GenreSelect)), None)
 
 
 @pytest.mark.asyncio
-async def test_genre_autocomplete_filters_by_typed_text(mock_client, mock_config):
-    mock_client.discover_genres = AsyncMock(return_value=_genres("Action", "Drama", "Adventure"))
-    cog = DiscoverCog(mock_client, mock_config)
+async def test_popular_offers_its_genres_and_a_pick_narrows_the_list(mock_client, mock_config):
+    mock_client.discover = AsyncMock(return_value=_discover([_item()]))
+    mock_client.discover_genres = AsyncMock(return_value=GenresResponse(genres=[_DRAMA]))
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
-    interaction.namespace = SimpleNamespace(type=MediaType.SHOW.value)
-
-    choices = await cog.genre_autocomplete(interaction, "ac")
-
+    await actions.popular(interaction, MediaType.SHOW)
     mock_client.discover_genres.assert_awaited_once_with(MediaType.SHOW)
-    assert [c.name for c in choices] == ["Action"]
-    assert choices[0].value == 0
+    select = _genre_select(interaction)
+    assert [option.label for option in select.options] == ["Drama"]
+
+    select._values = [str(_DRAMA.id)]
+    pick = make_interaction()
+    await select.callback(pick)
+
+    assert mock_client.discover.await_args.kwargs == {"genre": _DRAMA.id}
+    assert "Drama" in _sent_kwargs(pick)["embed"].title
 
 
 @pytest.mark.asyncio
-async def test_genre_autocomplete_is_case_insensitive_substring(mock_client, mock_config):
-    mock_client.discover_genres = AsyncMock(return_value=_genres("Action", "Drama", "Adventure"))
-    cog = DiscoverCog(mock_client, mock_config)
+async def test_popular_works_without_genres(mock_client, mock_config):
+    mock_client.discover = AsyncMock(return_value=_discover([_item()]))
     interaction = make_interaction()
-    interaction.namespace = SimpleNamespace(type=MediaType.MOVIE.value)
-
-    choices = await cog.genre_autocomplete(interaction, "A")
-
-    assert [c.name for c in choices] == ["Action", "Drama", "Adventure"]
-
-
-@pytest.mark.asyncio
-async def test_genre_autocomplete_defaults_to_movie(mock_client, mock_config):
-    mock_client.discover_genres = AsyncMock(return_value=_genres("Action"))
-    cog = DiscoverCog(mock_client, mock_config)
-    interaction = make_interaction()
-    interaction.namespace = SimpleNamespace()
-
-    await cog.genre_autocomplete(interaction, "")
-
-    mock_client.discover_genres.assert_awaited_once_with(MediaType.MOVIE)
-
-
-@pytest.mark.asyncio
-async def test_genre_autocomplete_caps_at_discord_limit(mock_client, mock_config):
-    names = [f"Genre {i}" for i in range(DISCORD_AUTOCOMPLETE_MAX_CHOICES + 10)]
-    mock_client.discover_genres = AsyncMock(return_value=_genres(*names))
-    cog = DiscoverCog(mock_client, mock_config)
-    interaction = make_interaction()
-    interaction.namespace = SimpleNamespace(type=MediaType.MOVIE.value)
-
-    choices = await cog.genre_autocomplete(interaction, "genre")
-
-    assert len(choices) == DISCORD_AUTOCOMPLETE_MAX_CHOICES
-
-
-@pytest.mark.asyncio
-async def test_genre_autocomplete_empty_when_client_fails(mock_client, mock_config):
-    mock_client.discover_genres = AsyncMock(return_value=None)
-    cog = DiscoverCog(mock_client, mock_config)
-    interaction = make_interaction()
-    interaction.namespace = SimpleNamespace(type=MediaType.MOVIE.value)
-
-    assert await cog.genre_autocomplete(interaction, "a") == []
+    await DiscoverActions(mock_client, mock_config).popular(interaction, MediaType.MOVIE)
+    assert _genre_select(interaction) is None
 
 
 # --- picking a title ---
@@ -334,7 +294,6 @@ async def test_select_shows_download_and_auto_download(mock_client, media_type):
     await view._on_select(interaction)
 
     kwargs = _sent_kwargs(interaction)
-    assert kwargs["ephemeral"] is True
     action = kwargs["view"]
     assert isinstance(action, TitleActionView)
     assert action.children == [action.download_button, action.follow_button]
@@ -378,7 +337,6 @@ async def test_select_handles_malformed_data(mock_client):
 
     await view._on_select(interaction)
 
-    assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
     interaction.followup.send.assert_not_awaited()
 
 
@@ -423,7 +381,6 @@ async def test_start_stops_when_the_title_cannot_be_listed(mock_client):
 
     mock_client.follow.assert_not_awaited()
     assert view.follow_button.label == FOLLOW_LABEL
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 @pytest.mark.asyncio
@@ -438,7 +395,6 @@ async def test_failed_start_leaves_nothing_on_the_list(mock_client):
 
     mock_client.remove_from_watchlist.assert_awaited_once_with(MediaType.MOVIE, 1)
     assert view.follow_button.label == FOLLOW_LABEL
-    assert interaction.followup.send.call_args.kwargs.get("ephemeral") is True
 
 
 @pytest.mark.asyncio
@@ -528,14 +484,13 @@ async def test_watchlist_lists_items_with_select(mock_client, mock_config):
     mock_client.list_watchlist = AsyncMock(
         return_value=WatchlistResponse(items=[_movie(1), _followed(2)])
     )
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, media_type=None)
+    await actions.watchlist(interaction, media_type=None)
 
     mock_client.list_watchlist.assert_awaited_once_with(media_type=None)
     kwargs = _sent_kwargs(interaction)
-    assert kwargs["ephemeral"] is True
     assert isinstance(kwargs["view"], TitlePickView)
     assert len(kwargs["view"].select.options) == 2
     lines = kwargs["embed"].description.splitlines()
@@ -547,10 +502,10 @@ async def test_watchlist_lists_items_with_select(mock_client, mock_config):
 @pytest.mark.asyncio
 async def test_watchlist_filters_by_type(mock_client, mock_config):
     mock_client.list_watchlist = AsyncMock(return_value=WatchlistResponse(items=[_followed()]))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, media_type=_SHOW)
+    await actions.watchlist(interaction, media_type=MediaType.SHOW)
 
     mock_client.list_watchlist.assert_awaited_once_with(media_type=MediaType.SHOW)
     assert "Shows" in _sent_kwargs(interaction)["embed"].title
@@ -560,10 +515,10 @@ async def test_watchlist_filters_by_type(mock_client, mock_config):
 async def test_watchlist_line_shows_paused_and_last_submitted(mock_client, mock_config):
     items = [_followed(1, last_submitted="S02E05"), _movie(2, paused=True), _saved(3), _movie(4)]
     mock_client.list_watchlist = AsyncMock(return_value=WatchlistResponse(items=items))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, media_type=None)
+    await actions.watchlist(interaction, media_type=None)
 
     lines = _sent_kwargs(interaction)["embed"].description.splitlines()
     assert "S02E05" in lines[0]
@@ -573,10 +528,10 @@ async def test_watchlist_line_shows_paused_and_last_submitted(mock_client, mock_
 @pytest.mark.asyncio
 async def test_watchlist_empty_says_so(mock_client, mock_config):
     mock_client.list_watchlist = AsyncMock(return_value=WatchlistResponse(items=[]))
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, media_type=None)
+    await actions.watchlist(interaction, media_type=None)
 
     assert "view" not in _sent_kwargs(interaction)
 
@@ -584,10 +539,10 @@ async def test_watchlist_empty_says_so(mock_client, mock_config):
 @pytest.mark.asyncio
 async def test_watchlist_client_failure_shows_friendly_message(mock_client, mock_config):
     mock_client.list_watchlist = AsyncMock(return_value=None)
-    cog = DiscoverCog(mock_client, mock_config)
+    actions = DiscoverActions(mock_client, mock_config)
     interaction = make_interaction()
 
-    await cog.watchlist.callback(cog, interaction, media_type=None)
+    await actions.watchlist(interaction, media_type=None)
 
     assert "view" not in _sent_kwargs(interaction)
     assert "try again" in interaction.followup.send.call_args.args[0].lower()

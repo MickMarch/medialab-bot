@@ -6,6 +6,7 @@ from medialab_bot.constants import DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH, IN_LI
 from medialab_bot.embeds import title_embed, watchlist_marker
 from medialab_bot.media import from_tmdb_media_type
 from medialab_bot.schemas.tmdb import TmdbSearchResult
+from medialab_bot.views.base import PrivateView
 from medialab_bot.views.scope import prompt_show_scope
 from medialab_bot.views.torrent import run_torrent_search
 
@@ -21,7 +22,7 @@ def _description(result: TmdbSearchResult) -> str:
     return _SEPARATOR.join(parts)[:DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH]
 
 
-class TmdbSelectMenu(discord.ui.View):
+class TmdbSelectMenu(PrivateView):
     def __init__(
         self,
         results: list[TmdbSearchResult],
@@ -58,7 +59,6 @@ class TmdbSelectMenu(discord.ui.View):
         except (KeyError, IndexError, ValueError):
             await interaction.response.send_message(
                 "Something went wrong with your selection. Please try again.",
-                ephemeral=True,
             )
             return
 
@@ -66,11 +66,10 @@ class TmdbSelectMenu(discord.ui.View):
         if media_type is None:
             await interaction.response.send_message(
                 f"Cannot download a '{result.media_type}' result. Pick a movie or show.",
-                ephemeral=True,
             )
             return
 
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer()
         await interaction.edit_original_response(
             embed=title_embed(
                 result.title, result.year, overview=result.overview, poster_path=result.poster_path

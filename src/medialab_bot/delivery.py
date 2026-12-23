@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
+from typing import Any
 
 import aiohttp
 import discord
@@ -21,14 +23,22 @@ _BAD_REQUEST = 400
 
 
 async def send_private(
-    bot: discord.Client, user_id: int, content: str, *, nonce: str
+    bot: discord.Client,
+    user_id: int,
+    content: str,
+    *,
+    nonce: str,
+    view: discord.ui.View | None = None,
 ) -> discord.Message:
     user = bot.get_user(user_id) or await bot.fetch_user(user_id)
+    # discord.py takes a view or no argument at all, never None.
+    extra: dict[str, Any] = {} if view is None else {"view": view}
     return await user.send(
         content,
         nonce=nonce,
         allowed_mentions=discord.AllowedMentions.none(),
         suppress_embeds=True,
+        **extra,
     )
 
 
@@ -43,12 +53,18 @@ def refusal(error: Exception) -> str | None:
     return None
 
 
-async def deliver(bot: discord.Client, notice: PendingNotice) -> NoticeResult:
+async def deliver(
+    bot: discord.Client, notice: PendingNotice, menu: Callable[[], discord.ui.View]
+) -> NoticeResult:
     """Send one message. Anything short of a clear refusal is tried again, so
     a disconnect, rate limit or outage never loses it."""
     try:
         message = await send_private(
-            bot, int(notice.recipient_id), notice.content, nonce=notice.nonce
+            bot,
+            int(notice.recipient_id),
+            notice.content,
+            nonce=notice.nonce,
+            view=menu() if notice.show_menu else None,
         )
     except Exception as error:
         refused = refusal(error)
