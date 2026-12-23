@@ -5,7 +5,7 @@ from medialab_bot.client import OrchestratorClient
 from medialab_bot.constants import (
     COPY_IN_LIBRARY_CODE,
     DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH,
-    RETRYABLE_ERROR_CODES,
+    SHOWN_ERROR_CODES,
 )
 from medialab_bot.format import format_size
 from medialab_bot.schemas.downloads import DownloadResponse
@@ -225,11 +225,11 @@ class TorrentSelectMenu(discord.ui.View):
         )
 
     async def _failure_message(self, refusal: GatewayError | None) -> str:
-        """Why a download was refused, when the gateway can say. A retryable
-        refusal carries its own detail. Otherwise an unbound VPN is the one
+        """Why a download was refused, when the gateway can say. Some
+        refusals carry their own detail. Otherwise an unbound VPN is the one
         cause worth naming, since the downloader refuses every download until
         it is bound again."""
-        if refusal is not None and refusal.code in RETRYABLE_ERROR_CODES:
+        if refusal is not None and refusal.code in SHOWN_ERROR_CODES:
             return refusal.detail
         health = await self._client.health()
         if health is not None and not health.vpn_interface_bound:
