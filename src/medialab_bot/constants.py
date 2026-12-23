@@ -10,6 +10,9 @@ DISCORD_MESSAGE_MAX_LENGTH = 2000
 DISCORD_EMBED_MAX_DESCRIPTION_LENGTH = 4096
 DISCORD_EMBED_MAX_TITLE_LENGTH = 256
 
+# Discord sends it with or without the invisible "show as emoji" character.
+TRASH_EMOJI = frozenset({"\N{WASTEBASKET}", "\N{WASTEBASKET}\N{VARIATION SELECTOR-16}"})
+
 # Gateway error codes whose detail is written for the user and shown as it is.
 # Every other code keeps the generic message.
 SOURCE_UNREACHABLE_CODE = "SOURCE_UNREACHABLE"

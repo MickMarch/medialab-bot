@@ -28,7 +28,8 @@ HELP_TEXT = """**Just write it.** For example:
 
 After a list, `the second one` works, and after a title, `download it` or `season 2`.
 For a title that sounds like a command, use quotes: `"get out"`.
-Nothing is downloaded, stopped or deleted before you press its button."""
+Nothing is downloaded, stopped or deleted before you press its button.
+React with \N{WASTEBASKET}\N{VARIATION SELECTOR-16} to a message of mine and I delete it."""
 MISSED_TEXT = (
     "I did not get that, and found no such title. Try `download dune`, `what's downloading` "
     "or `my watchlist`, or pick one:"

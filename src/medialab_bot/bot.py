@@ -10,6 +10,7 @@ from medialab_bot.brush_off import BrushOff
 from medialab_bot.client import OrchestratorClient
 from medialab_bot.cogs.notifications import NotificationsCog
 from medialab_bot.config import AppConfig
+from medialab_bot.constants import TRASH_EMOJI
 from medialab_bot.conversation import Conversation
 from medialab_bot.door import Door
 from medialab_bot.memory import Memory
@@ -71,3 +72,21 @@ class MedialabBot(commands.Bot):
 
     async def on_message(self, message: discord.Message, /) -> None:
         await self._conversation.handle(message, self.user)
+
+    async def on_raw_reaction_add(self, reaction: discord.RawReactionActionEvent, /) -> None:
+        """A trash can on a message of the bot deletes it. Raw, because Discord names
+        only the message, which may be older than this process."""
+        if reaction.guild_id is not None or reaction.emoji.name not in TRASH_EMOJI:
+            return
+        # Nothing happens for a stranger: a reaction that works would tell them something.
+        if self.user is None or not self.door.knows(reaction.user_id):
+            return
+        if reaction.message_author_id not in (None, self.user.id):
+            return
+        channel = self.get_partial_messageable(reaction.channel_id)
+        try:
+            await channel.get_partial_message(reaction.message_id).delete()
+        except discord.NotFound:
+            logger.debug("The message was already gone")
+        except discord.HTTPException as error:
+            logger.warning("Could not delete a message: Discord said %s", error.status)
