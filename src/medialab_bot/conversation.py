@@ -1,27 +1,36 @@
-"""What the bot does with a message: search for a title, open the menu, or be rude."""
+"""What the bot does with a message: understand it and answer, or be rude."""
 
 import logging
 
 import discord
 
 from medialab_bot.actions import Actions
+from medialab_bot.commands import Commands
 from medialab_bot.door import Door
+from medialab_bot.matching import titled_exactly
+from medialab_bot.memory import Memory
+from medialab_bot.phrases import Intent, Request, as_title, understand
+from medialab_bot.tally import Tally
+from medialab_bot.views.base import FAILED_MESSAGE, ActButton, Reply
 from medialab_bot.views.menu import MENU_TEXT, MenuView
 
 logger = logging.getLogger(__name__)
 
-MENU_WORDS = frozenset({"menu", "help", "hi", "hello", "hey", "start", "?"})
 # What the old commands started with; someone may still type one.
 _COMMAND_PREFIX = "/"
-MAX_TITLE_LENGTH = 100
-TOO_LONG_MESSAGE = "That is too long for a title. Write only the title, or `menu`."
+MAX_LENGTH = 100
+TOO_LONG_MESSAGE = "That is too long for me. Write only a title or a short phrase, or `help`."
+SEARCH_INSTEAD_LABEL = 'Search "{text}" instead'
 _WRITTEN_BY_A_PERSON = frozenset({discord.MessageType.default, discord.MessageType.reply})
 
 
 class Conversation:
-    def __init__(self, door: Door, actions: Actions) -> None:
+    def __init__(self, door: Door, actions: Actions, memory: Memory, tally: Tally) -> None:
         self._door = door
         self._actions = actions
+        self._memory = memory
+        self._tally = tally
+        self._commands = Commands(actions)
 
     async def handle(self, message: discord.Message, bot_user: discord.ClientUser | None) -> None:
         if message.author.bot or message.type not in _WRITTEN_BY_A_PERSON:
@@ -56,9 +65,30 @@ class Conversation:
 
     async def _answer(self, message: discord.Message) -> None:
         text = " ".join(message.content.split())
-        if not text or text.startswith(_COMMAND_PREFIX) or text.casefold() in MENU_WORDS:
-            await message.channel.send(MENU_TEXT, view=MenuView(self._actions))
-        elif len(text) > MAX_TITLE_LENGTH:
-            await message.channel.send(TOO_LONG_MESSAGE)
-        else:
-            await self._actions.search.search(message.channel, text)
+        reply = Reply(message.channel.send, self._memory.of(message.author.id), message.author.id)
+        if len(text) > MAX_LENGTH:
+            await reply.say(TOO_LONG_MESSAGE)
+            return
+        if not text or text.startswith(_COMMAND_PREFIX):
+            await reply.say(MENU_TEXT, view=MenuView(self._actions))
+            return
+        request = understand(text)
+        if request.maybe_title and await titled_exactly(self._actions.client, request.text):
+            # "Get Out" is a movie first; without such a title it is a command.
+            request = as_title(request.text)
+        elif request.intent is not Intent.FIND:
+            reply.search_instead(lambda: self._search_instead(request))
+        try:
+            self._tally.note(await self._commands.run(reply, request))
+        except discord.HTTPException:
+            raise
+        except Exception:
+            # Silence would look as if the message was lost.
+            logger.exception("A message could not be answered")
+            await reply.say(FAILED_MESSAGE)
+
+    def _search_instead(self, request: Request) -> discord.ui.Item:
+        async def search(reply: Reply) -> None:
+            await self._commands.run(reply, as_title(request.text))
+
+        return ActButton(SEARCH_INSTEAD_LABEL.format(text=request.text), search)

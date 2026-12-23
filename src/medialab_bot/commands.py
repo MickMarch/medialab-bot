@@ -1,0 +1,117 @@
+"""From what a message asks for to the job that does it.
+
+Nothing here starts, stops or deletes: those jobs show what was understood, with
+a button. Only looking, and what is easy to undo (pause, resume, check, messages
+on and off), happens at once."""
+
+from collections.abc import Awaitable, Callable
+
+from medialab_bot.actions import Actions
+from medialab_bot.actions.jobs import DONE, FAILED, NEEDS_ATTENTION
+from medialab_bot.actions.part import TitleAct
+from medialab_bot.phrases import Intent, Request, Wanted
+from medialab_bot.small_talk import LINES, SmallTalk
+from medialab_bot.tally import Kind
+from medialab_bot.views.base import Reply
+from medialab_bot.views.menu import MENU_TEXT, MenuView
+
+HELP_TEXT = """**Just write it.** For example:
+**Find** `dune`, `dune 2021`, `movies with zendaya`, `who is in dune`, `trailer for dune`
+**Download** `download dune`, `the bear season 2`, `the bear s02e05`, `dune in 4k`
+**Discover** `what's popular`, `popular horror movies`, `new shows`
+**Auto-download** `add dune to auto download`, `follow the bear from season 3`, \
+`pause the bear`, `stop following the bear`, `my watchlist`
+**Episodes** `episodes of the bear`, `what am I missing from the bear`
+**Jobs** `what's downloading`, `is dune done`, `what failed`, `retry dune`, `redo dune`
+**Library** `do I have dune`, `what movies do I have`, `delete dune`
+**Other** `how much space is left`, `stop seeding`, `messages on`, `link`, `menu`
+
+After a list, `the second one` works, and after a title, `download it` or `season 2`.
+For a title that sounds like a command, use quotes: `"get out"`.
+Nothing is downloaded, stopped or deleted before you press its button."""
+MISSED_TEXT = (
+    "I did not get that, and found no such title. Try `download dune`, `what's downloading` "
+    "or `my watchlist`, or pick one:"
+)
+
+type _Run = Callable[[Reply, Request], Awaitable[None]]
+
+
+class Commands:
+    def __init__(self, actions: Actions, talk: SmallTalk | None = None) -> None:
+        self._actions = actions
+        self._talk = talk or SmallTalk()
+        a = actions
+
+        def on_title(act: TitleAct) -> _Run:
+            async def run(reply: Reply, request: Request) -> None:
+                await a.titles.find(reply, _wanted(request), act)
+
+            return run
+
+        def in_a_list(act: Callable[[Reply, Wanted], Awaitable[None]]) -> _Run:
+            return lambda reply, request: act(reply, _wanted(request))
+
+        def plain(act: Callable[[Reply], Awaitable[None]]) -> _Run:
+            return lambda reply, _: act(reply)
+
+        self._runs: dict[Intent, _Run] = {
+            Intent.PERSON: lambda reply, r: a.people.find(reply, r.person or r.text, r.media_type),
+            Intent.CAST: on_title(a.titles.cast),
+            Intent.TRAILER: on_title(a.titles.trailer),
+            Intent.DOWNLOAD: on_title(a.downloads.confirm),
+            Intent.CHOOSE: on_title(a.downloads.choose),
+            Intent.POPULAR: lambda reply, r: a.discover.popular(reply, r.media_type, r.genre),
+            Intent.WATCHLIST: lambda reply, r: a.watchlist.show_all(reply, r.media_type),
+            Intent.FOLLOW: on_title(a.watchlist.options),
+            Intent.PAUSE: in_a_list(a.watchlist.pause),
+            Intent.RESUME: in_a_list(a.watchlist.resume),
+            Intent.CHECK: in_a_list(a.watchlist.check),
+            Intent.UNFOLLOW: in_a_list(a.watchlist.stop),
+            Intent.EPISODES: on_title(a.episodes.overview),
+            Intent.MISSING: on_title(a.episodes.missing),
+            Intent.TRANSFERS: plain(a.status.transfers),
+            Intent.JOB: in_a_list(a.jobs.about),
+            Intent.JOBS: plain(a.jobs.show_all),
+            Intent.FAILED: lambda reply, _: a.jobs.show_all(reply, FAILED, NEEDS_ATTENTION),
+            Intent.FINISHED: lambda reply, _: a.jobs.show_all(reply, DONE),
+            Intent.RETRY: in_a_list(a.jobs.retry),
+            Intent.DISMISS: in_a_list(a.jobs.dismiss),
+            Intent.REDO: in_a_list(a.jobs.redo),
+            Intent.OWNED: in_a_list(a.library.owned),
+            Intent.LIBRARY: lambda reply, r: a.library.show_all(reply, r.media_type),
+            Intent.DELETE: self._delete,
+            Intent.STORAGE: plain(a.status.storage),
+            Intent.STOP_SEEDING: plain(a.status.ask_stop_seeding),
+            Intent.MESSAGES: plain(a.status.ask_messages),
+            Intent.MESSAGES_ON: lambda reply, _: a.status.messages(reply, on=True),
+            Intent.MESSAGES_OFF: lambda reply, _: a.status.messages(reply, on=False),
+            Intent.WEBSITE: plain(a.status.website),
+            Intent.MENU: lambda reply, _: reply.say(MENU_TEXT, view=MenuView(a)),
+            Intent.HELP: lambda reply, _: reply.say(HELP_TEXT, view=MenuView(a)),
+        }
+
+    async def _delete(self, reply: Reply, request: Request) -> None:
+        if request.wanted is None:
+            await self._actions.library.show_all(reply)
+        else:
+            await self._actions.library.delete(reply, request.wanted)
+
+    async def run(self, reply: Reply, request: Request) -> Kind:
+        """Answer, and say what kind of message it was."""
+        if request.intent in LINES:
+            if request.intent is Intent.CANCEL:
+                reply.talk.forget()
+            await reply.say(self._talk.line(request.intent))
+            return Kind.TALK
+        if request.intent is Intent.FIND:
+            if await self._actions.titles.find(reply, _wanted(request)):
+                return Kind.TITLE
+            await reply.say(MISSED_TEXT, view=MenuView(self._actions))
+            return Kind.MISSED
+        await self._runs[request.intent](reply, request)
+        return Kind.COMMAND
+
+
+def _wanted(request: Request) -> Wanted:
+    return request.wanted or Wanted(text=request.text, name=request.text)

@@ -1,4 +1,4 @@
-"""Messages: a title or the menu for approved people, a rude line for all others."""
+"""Messages: an answer for approved people, a rude line for all others."""
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -8,12 +8,13 @@ import pytest
 from medialab_bot.actions import Actions
 from medialab_bot.brush_off import LINES
 from medialab_bot.conversation import (
-    MAX_TITLE_LENGTH,
-    MENU_WORDS,
+    MAX_LENGTH,
     TOO_LONG_MESSAGE,
     Conversation,
 )
-from medialab_bot.views.menu import MENU_TEXT, MenuView
+from medialab_bot.memory import Memory
+from medialab_bot.tally import Tally
+from medialab_bot.views.menu import MENU_TEXT
 from tests.helpers import make_channel
 
 BOT = MagicMock(spec=discord.ClientUser)
@@ -45,51 +46,32 @@ def door() -> MagicMock:
 
 
 @pytest.fixture
-def actions(mock_client, mock_config) -> Actions:
-    actions = Actions(mock_client, mock_config)
-    actions.search = MagicMock(search=AsyncMock())
-    return actions
+def conversation(door, mock_client, mock_config) -> Conversation:
+    return Conversation(door, Actions(mock_client, mock_config), Memory(), Tally())
 
 
-@pytest.fixture
-def conversation(door, actions) -> Conversation:
-    return Conversation(door, actions)
-
-
-@pytest.mark.parametrize("text", ["dune", "Up", "F1", "It", "the  menu"])
-async def test_a_title_is_searched(conversation, actions, text) -> None:
-    message = _message(text)
+async def test_an_approved_person_gets_an_answer(conversation) -> None:
+    message = _message("menu")
     await conversation.handle(message, BOT)
-    actions.search.search.assert_awaited_once_with(message.channel, " ".join(text.split()))
+    assert message.channel.send.await_args.kwargs["content"] == MENU_TEXT
     message.reply.assert_not_awaited()
 
 
-@pytest.mark.parametrize("text", [*sorted(MENU_WORDS), "MENU ", "", "/search dune"])
-async def test_the_menu_opens(conversation, actions, text) -> None:
-    message = _message(text)
+async def test_a_wall_of_text_is_not_searched(conversation, mock_client) -> None:
+    message = _message("x" * (MAX_LENGTH + 1))
     await conversation.handle(message, BOT)
-    assert message.channel.send.await_args.args == (MENU_TEXT,)
-    assert isinstance(message.channel.send.await_args.kwargs["view"], MenuView)
-    actions.search.search.assert_not_awaited()
-
-
-async def test_a_wall_of_text_is_not_searched(conversation, actions) -> None:
-    message = _message("x" * (MAX_TITLE_LENGTH + 1))
-    await conversation.handle(message, BOT)
-    message.channel.send.assert_awaited_once_with(TOO_LONG_MESSAGE)
-    actions.search.search.assert_not_awaited()
+    message.channel.send.assert_awaited_once_with(content=TOO_LONG_MESSAGE)
+    mock_client.search_tmdb.assert_not_awaited()
 
 
 @pytest.mark.parametrize("text", ["dune", "menu", "/delete", ""])
-async def test_a_stranger_only_gets_a_rude_line(
-    conversation, door, actions, mock_client, text
-) -> None:
+async def test_a_stranger_only_gets_a_rude_line(conversation, door, mock_client, text) -> None:
     door.is_approved.return_value = False
     message = _message(text)
     await conversation.handle(message, BOT)
     message.reply.assert_awaited_once_with(LINES[0], mention_author=False)
     message.channel.send.assert_not_awaited()
-    actions.search.search.assert_not_awaited()
+    mock_client.search_tmdb.assert_not_awaited()
 
 
 async def test_a_stranger_who_just_had_one_gets_nothing(conversation, door) -> None:

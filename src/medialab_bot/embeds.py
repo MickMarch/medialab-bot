@@ -1,3 +1,5 @@
+from collections.abc import Sequence
+
 import discord
 from medialab_contracts import (
     PosterSize,
@@ -5,9 +7,14 @@ from medialab_contracts import (
     poster_url,
 )
 
-from medialab_bot.constants import DISCORD_EMBED_MAX_FIELDS, WATCHLIST_MARKERS
+from medialab_bot.constants import (
+    DISCORD_EMBED_MAX_DESCRIPTION_LENGTH,
+    DISCORD_EMBED_MAX_FIELDS,
+    DISCORD_EMBED_MAX_TITLE_LENGTH,
+    WATCHLIST_MARKERS,
+)
 from medialab_bot.format import format_progress
-from medialab_bot.schemas.jobs import JobsResponse
+from medialab_bot.schemas.jobs import JobView
 from medialab_bot.schemas.system import DiskUsageResponse
 from medialab_bot.schemas.transfers import MergedTransfersResponse
 
@@ -42,9 +49,9 @@ def transfers_embed(response: MergedTransfersResponse) -> discord.Embed:
     return embed
 
 
-def jobs_embed(response: JobsResponse) -> discord.Embed:
+def jobs_embed(jobs: Sequence[JobView]) -> discord.Embed:
     embed = discord.Embed(title="Pipeline Jobs", color=discord.Color.gold())
-    for job in response.jobs[:DISCORD_EMBED_MAX_FIELDS]:
+    for job in jobs[:DISCORD_EMBED_MAX_FIELDS]:
         title = job.resolved_title or job.release_name or job.torrent_hash
         line = f"**{job.status}**"
         if job.last_error:
@@ -56,7 +63,7 @@ def jobs_embed(response: JobsResponse) -> discord.Embed:
             value=f"{line}\nhash `{job.torrent_hash}`",
             inline=False,
         )
-    _cap_note(embed, len(response.jobs), "jobs")
+    _cap_note(embed, len(jobs), "jobs")
     return embed
 
 
@@ -92,7 +99,9 @@ def title_embed(
 ) -> discord.Embed:
     """One title's card; the poster is a thumbnail only when TMDB has one."""
     embed = discord.Embed(
-        title=display_title(title, year), description=overview or None, color=discord.Color.teal()
+        title=display_title(title, year)[:DISCORD_EMBED_MAX_TITLE_LENGTH],
+        description=overview or None,
+        color=discord.Color.teal(),
     )
     thumbnail = poster_url(poster_path, PosterSize.THUMBNAIL)
     if thumbnail is not None:
@@ -102,5 +111,20 @@ def title_embed(
     return embed
 
 
-def title_list_embed(heading: str, lines: list[str]) -> discord.Embed:
-    return discord.Embed(title=heading, description="\n".join(lines), color=discord.Color.teal())
+def title_list_embed(heading: str, lines: Sequence[str]) -> discord.Embed:
+    """As many whole lines as Discord takes."""
+    shown: list[str] = []
+    room = DISCORD_EMBED_MAX_DESCRIPTION_LENGTH
+    for line in lines:
+        room -= len(line) + 1
+        if room < 0:
+            break
+        shown.append(line)
+    embed = discord.Embed(
+        title=heading[:DISCORD_EMBED_MAX_TITLE_LENGTH],
+        description="\n".join(shown),
+        color=discord.Color.teal(),
+    )
+    if len(shown) < len(lines):
+        embed.set_footer(text=f"{len(lines) - len(shown)} more not shown.")
+    return embed

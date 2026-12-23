@@ -52,37 +52,63 @@ When the gateway does not answer, the last list it gave counts.
 
 ## What you can write
 
-| Write | What happens | Gateway routes used |
-|---|---|---|
-| A title | TMDB search (options marked `in Jellyfin` / `auto` / `paused`), then title (shown with its poster) -> (season/episode scope for shows) -> torrent pick -> download. A movie that is in the library already asks **Keep both** or **Replace**. | `GET /search/tmdb`, `GET /search/tmdb/{movie\|show}/{id}`, `GET /search/torrents`, `POST /download` |
-| `menu`, `help`, `hi`, `hello`, `hey`, `start`, `?`, or anything that starts with `/` | The menu | none |
+Fixed phrases, no AI. Capitals, punctuation, "please" and small typing mistakes in
+the command words do not matter; a title goes to TMDB as it is written.
+
+| About | For example |
+|---|---|
+| A title or person | `dune`, `find dune 2021`, `movies with zendaya`, `who is in dune`, `trailer for dune` |
+| Downloading | `download dune`, `download the bear season 2`, `the bear s02e05`, `dune in 4k`, `show me versions of dune` |
+| Popular | `what's popular`, `popular horror movies`, `new shows` |
+| Auto-download | `add dune to auto download`, `follow the bear from season 3`, `pause the bear`, `resume`, `check the bear now`, `stop following the bear`, `my watchlist` |
+| Episodes | `episodes of the bear`, `what am I missing from the bear` |
+| Jobs | `what's downloading`, `is dune done`, `what failed`, `retry dune`, `dismiss dune`, `redo dune` |
+| Library | `do I have dune`, `what movies do I have`, `delete dune`, `delete the bear season 1` |
+| The rest | `how much space is left`, `stop seeding`, `messages on`, `link`, `menu`, `help`, `cancel` |
+
+- **Writing never starts, stops or deletes anything.** The bot shows what it
+  understood with a button to do it. Only what is easy to undo happens at once:
+  pause, resume, check now, messages on or off.
+- **It remembers** the last list and title of each person for 30 minutes, so `the
+  first one`, `season 2` and `download it` work. A restart forgets them.
+- **A title that reads like a command** ("Get Out") is found when TMDB knows it by
+  exactly that name. Otherwise the answer has a **Search instead** button, and text
+  in quotes or after `search` is always a title.
+- **What it misses:** once a day the log counts commands, titles, small talk and
+  messages not understood. It never logs what was written.
 
 ## The menu
 
-| Button | Description | Gateway routes used |
-|---|---|---|
-| Popular | Movies or shows, then trending titles (top `SELECT_MAX_RESULTS`), optionally one genre. Pick one to see its poster and overview, then **Download**, or **Auto-download** / **Stop auto-download** (one tap with the defaults: new episodes only for a show, the home release for a movie, at 1080p). | `GET /discover/{movie\|show}`, `GET /discover/{movie\|show}/genres`, `PUT /watchlist/{movie\|show}/{id}`, `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow` |
-| Watchlist | Everything that downloads automatically: movies, shows or both. Other controls are web only. | `GET /watchlist` and the routes above |
-| Downloads | Live transfers merged with pipeline job rows. | `GET /transfers` |
-| Jobs | Latest, downloading, needing attention, failed or done. Retry and Dismiss for those that failed or need attention. | `GET /jobs`, `POST /jobs/{id}/retry`, `POST /jobs/{id}/dismiss` |
-| Storage | Disk usage. | `GET /storage` |
-| Stop seeding | Pause every completed (seeding) torrent; downloads untouched. | `POST /transfers/stop-seeding` |
-| Delete | Undo a download at any stage. Pick it, review the exact paths, press the red Delete button (60 s). Nothing is touched before that button. | `GET /jobs`, `GET /jobs/{id}/deletion-plan`, `DELETE /jobs/{id}` |
-| Messages on/off | Private messages when new media is ready. | `PUT /notices/recipients/{id}`, `DELETE /notices/recipients/{id}` |
+Popular, Watchlist, Library, Downloads, Jobs, Storage, Stop seeding, Delete,
+Messages on/off and Website. The menu works for good, also after a restart. Other
+buttons stop working after an hour or a restart; write again or open the menu.
 
-The menu works for good, also after a restart. Other buttons stop working after
-an hour or a restart; open the menu again. Runtime settings are changed in the
-web UI.
+**Website** (or `link`) answers with the gateway's setting `web_address`, which
+someone writes down once in the web UI under Settings.
 
-All routes are under `/api/v1` on the orchestrator. Rate-limit `429`s carry
-`Retry-After` and are surfaced to the user. Startup logs the gateway's
+Tidy names, Clean up, Settings and approving people are in the web UI only.
+
+## Gateway routes
+
+| For | Routes |
+|---|---|
+| Titles and people | `GET /search/tmdb`, `GET /search/tmdb/{movie\|show}/{id}/videos`, `GET /titles/{movie\|show}/{id}`, `GET /search/people`, `GET /people/{id}`, `GET /discover/{movie\|show}`, `GET /discover/{movie\|show}/genres` |
+| Downloading | `POST /download/best`, `GET /search/torrents`, `POST /download` |
+| Shows | `GET /shows/{id}`, `GET /watchlist/show/{id}/episodes` |
+| Auto-download | `GET /watchlist`, `PUT` and `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow`, `POST .../follow/pause`, `resume` and `check`, `POST /watchlist/movie/{id}/retry`, `DELETE /watchlist/show/{id}/episodes/{season}/{episode}/submission`, `POST /watchlist/show/{id}/seasons/{season}/decision` |
+| Jobs | `GET /jobs`, `POST /jobs/{id}/retry`, `dismiss` and `redo`, `GET /transfers`, `POST /transfers/stop-seeding` |
+| Library | `GET /library`, `GET /library/{item}/files`, `POST /library/deletion-plan`, `POST /library/delete`, `GET /storage` |
+| Messages and people | `PUT` and `DELETE /notices/recipients/{id}`, `PUT /bot/people/{id}` |
+| Website | `GET /settings` |
+
+All routes are under `/api/v1` on the orchestrator. A `429` (rate limit) is answered
+with "try again in a moment". Startup logs the gateway's
 aggregated health (`GET /health`). After login the bot reports its Discord token
 state to the gateway (`POST /credentials/discord_token`), the one credential the
 workers cannot check; a refused token is reported as `invalid` before the process
 exits.
 
-Deferred: similar titles (awaits a TMDB passthrough on the gateway);
-raw torrent search without TMDB (tracked as
+Deferred: raw torrent search without TMDB (tracked as
 [MickMarch/medialab#26](https://github.com/MickMarch/medialab/issues/26)).
 
 ## Development

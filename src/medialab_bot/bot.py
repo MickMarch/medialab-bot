@@ -12,6 +12,8 @@ from medialab_bot.cogs.notifications import NotificationsCog
 from medialab_bot.config import AppConfig
 from medialab_bot.conversation import Conversation
 from medialab_bot.door import Door
+from medialab_bot.memory import Memory
+from medialab_bot.tally import Tally
 from medialab_bot.views.menu import MenuView, OpenMenuView
 
 logger = logging.getLogger(__name__)
@@ -30,7 +32,9 @@ class MedialabBot(commands.Bot):
         self._config = config
         self.door = Door(client, BrushOff())
         self.actions = Actions(client, config)
-        self._conversation = Conversation(self.door, self.actions)
+        self.memory = Memory()
+        self._tally = Tally()
+        self._conversation = Conversation(self.door, self.actions, self.memory, self._tally)
 
     async def setup_hook(self) -> None:
         # Known by their ids, so the menu in an old message works after a restart.
@@ -60,6 +64,10 @@ class MedialabBot(commands.Bot):
                     "server" if guild else "everywhere",
                     error,
                 )
+
+    async def close(self) -> None:
+        self._tally.log()
+        await super().close()
 
     async def on_message(self, message: discord.Message, /) -> None:
         await self._conversation.handle(message, self.user)

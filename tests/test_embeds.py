@@ -73,7 +73,7 @@ def test_jobs_embed_one_field_per_job():
     response = JobsResponse(
         status="success", jobs=[_make_job(), _make_job(id="job-def", torrent_hash="def")]
     )
-    assert len(jobs_embed(response).fields) == 2
+    assert len(jobs_embed(response.jobs).fields) == 2
 
 
 def test_jobs_embed_shows_status_and_error():
@@ -81,7 +81,7 @@ def test_jobs_embed_shows_status_and_error():
         status="success",
         jobs=[_make_job(status="FAILED", last_error="RENAME: no season")],
     )
-    field = jobs_embed(response).fields[0]
+    field = jobs_embed(response.jobs).fields[0]
     assert "FAILED" in (field.value or "")
     assert "no season" in (field.value or "")
 
@@ -94,7 +94,7 @@ def _progress(progress: float = 0.42, eta_seconds: int | None = 12 * 60) -> JobP
 
 def test_jobs_embed_active_job_shows_bar_percent_and_eta():
     response = JobsResponse(status="success", jobs=[_make_job(progress=_progress())])
-    value = jobs_embed(response).fields[0].value or ""
+    value = jobs_embed(response.jobs).fields[0].value or ""
     assert PROGRESS_BAR_FILLED in value
     assert PROGRESS_BAR_EMPTY in value
     assert "42% - ETA 12m" in value
@@ -104,7 +104,7 @@ def test_jobs_embed_unknown_eta_shows_dash():
     response = JobsResponse(
         status="success", jobs=[_make_job(progress=_progress(eta_seconds=None))]
     )
-    assert "42% - ETA -" in (jobs_embed(response).fields[0].value or "")
+    assert "42% - ETA -" in (jobs_embed(response.jobs).fields[0].value or "")
 
 
 def test_jobs_embed_job_without_progress_has_no_bar():
@@ -112,7 +112,7 @@ def test_jobs_embed_job_without_progress_has_no_bar():
         status="success",
         jobs=[_make_job(progress=_progress()), _make_job(id="job-def", status="DONE")],
     )
-    value = jobs_embed(response).fields[1].value or ""
+    value = jobs_embed(response.jobs).fields[1].value or ""
     assert PROGRESS_BAR_FILLED not in value
     assert PROGRESS_BAR_EMPTY not in value
     assert "ETA" not in value
@@ -167,6 +167,6 @@ def test_jobs_embed_caps_fields_at_discord_limit():
     from medialab_bot.constants import DISCORD_EMBED_MAX_FIELDS
 
     jobs = [_make_job(id=f"j{i}", torrent_hash=f"h{i}") for i in range(27)]
-    embed = jobs_embed(JobsResponse(status="success", jobs=jobs))
+    embed = jobs_embed(jobs)
     assert len(embed.fields) == DISCORD_EMBED_MAX_FIELDS
     assert "2 more" in (embed.footer.text or "")
