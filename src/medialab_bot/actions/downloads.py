@@ -1,4 +1,4 @@
-"""Download picks the best version by itself; Choose shows the list. Both end
+"""1-tap Download picks the best version by itself; Download... shows the list. Both end
 at the gateway, which may ask about a copy that is in the library already."""
 
 from collections.abc import Awaitable, Callable, Sequence
@@ -11,11 +11,18 @@ from medialab_contracts import (
     BestDownloadResult,
     DownloadOffer,
     ExistingCopy,
+    FollowStart,
+    FollowStartMode,
     MediaType,
 )
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
-from medialab_bot.constants import COPY_IN_LIBRARY_CODE, SHOWN_ERROR_CODES
+from medialab_bot.constants import (
+    CHOOSE_LABEL,
+    COPY_IN_LIBRARY_CODE,
+    ONE_TAP_LABEL,
+    SHOWN_ERROR_CODES,
+)
 from medialab_bot.format import as_text, format_size
 from medialab_bot.schemas.downloads import DownloadResponse
 from medialab_bot.schemas.errors import GatewayError
@@ -30,13 +37,14 @@ VPN_NOT_BOUND_MESSAGE = (
 )
 NOTHING_GOOD_TEXT = "**{name}**: no release was good enough to pick by itself."
 NOT_OUT_YET_TEXT = (
-    "**{name}** is not out at home yet. Anything found now is a cinema recording or a fake. "
-    "Auto-download gets it once it is out."
+    "**{name}** is not out at home yet. Anything found now is a cinema recording or a fake."
 )
+_FOLLOW_IT_TEXT = " Follow it, and it is downloaded once it is out."
 KEEP_BOTH_LABEL = "Keep both"
 REPLACE_LABEL = "Replace"
 DOWNLOAD_LABEL = "Download"
-CHOOSE_LABEL = "Choose"
+FOLLOW_UNTIL_FOUND_LABEL = "Follow, and download it when one appears"
+NEW_EPISODES_LABEL = "New episodes from now on"
 _NO_TORRENTS_TEXT = "No torrents found for **{name}**."
 _OTHER_TITLES_NOTE = "\nNone of them is certain to be this title, so read the names."
 _NO_SUCH_RESOLUTION_NOTE = "\nNothing in {resolution}, so these are the others."
@@ -75,6 +83,15 @@ def torrent_details(result: TorrentResult) -> str:
 
 
 class DownloadActions(Part):
+    async def one_tap(self, reply: Reply, title: Title) -> None:
+        """Only a button leads here. A show asks for the season first, and that
+        answer can be written, so it ends in a button too."""
+        if title.is_show and title.season is None:
+            await self.confirm(reply, title)
+            return
+        reply.talk.title = title
+        await self.start(reply, title=title)
+
     async def confirm(self, reply: Reply, title: Title) -> None:
         """What Download would do, with the button that does it."""
         if title.tmdb_id is None:
@@ -82,11 +99,13 @@ class DownloadActions(Part):
             return
         reply.talk.title = title
         if title.is_show and title.season is None:
-            await self._actions.episodes.pick_season(reply, title, self.confirm)
+            await self._actions.episodes.pick_season(
+                reply, title, self.confirm, last=self._new_episodes(title)
+            )
             return
         buttons = [
             ActButton(
-                DOWNLOAD_LABEL,
+                ONE_TAP_LABEL,
                 partial(self.start, title=title),
                 once=True,
                 style=discord.ButtonStyle.primary,
@@ -99,6 +118,36 @@ class DownloadActions(Part):
             f"Download **{as_text(title.name)}**, the best version there is?",
             view=ActView(*buttons),
         )
+
+    def _new_episodes(self, title: Title) -> list[Option]:
+        """Follow, offered where the season is chosen. It shows the options, so
+        writing its number starts nothing."""
+        if title.is_followed:
+            return []
+        start = FollowStart(mode=FollowStartMode.NEW_ONLY)
+        act = partial(self._follow_from, title=replace(title, episode=None, start=start))
+        return [Option(NEW_EPISODES_LABEL, act=act)]
+
+    async def _follow_from(self, reply: Reply, *, title: Title) -> None:
+        await self._actions.watchlist.options(reply, title)
+
+    @staticmethod
+    def _can_wait_for(title: Title) -> bool:
+        """A new movie may appear later. One in the library has its download."""
+        is_covered = title.is_show or title.in_library or title.is_downloaded_automatically
+        return not is_covered and title.tmdb_id is not None
+
+    def _nothing_found_view(self, title: Title, *buttons: ActButton) -> ActView:
+        """With Follow for a movie that can be waited for."""
+        if not self._can_wait_for(title):
+            return ActView(*buttons)
+        follow = ActButton(
+            FOLLOW_UNTIL_FOUND_LABEL,
+            partial(self._actions.watchlist.follow_now, title=title),
+            once=True,
+            style=discord.ButtonStyle.success,
+        )
+        return ActView(follow, *buttons)
 
     async def _one_episode(self, reply: Reply, *, title: Title) -> None:
         await self._actions.episodes.pick_episode(reply, title, self.confirm)
@@ -136,9 +185,13 @@ class DownloadActions(Part):
             await self._offer_lower(reply, title, result.resolution, result.offer, existing)
         else:
             text = NOT_OUT_YET_TEXT if result.not_out_yet else NOTHING_GOOD_TEXT
+            if result.not_out_yet and self._can_wait_for(title):
+                text += _FOLLOW_IT_TEXT
             await reply.say(
                 text.format(name=as_text(title.name)),
-                view=ActView(ActButton(CHOOSE_LABEL, partial(self._choose, title=title))),
+                view=self._nothing_found_view(
+                    title, ActButton(CHOOSE_LABEL, partial(self._choose, title=title))
+                ),
             )
 
     async def _offer_lower(
@@ -202,7 +255,9 @@ class DownloadActions(Part):
             whole = Option(
                 "Whole series", act=partial(self._choose, title=replace(title, episode=None))
             )
-            await self._actions.episodes.pick_season(reply, title, self.choose, last=(whole,))
+            await self._actions.episodes.pick_season(
+                reply, title, self.choose, last=(whole, *self._new_episodes(title))
+            )
             return
         await self._choose(reply, title=title)
 
@@ -249,7 +304,10 @@ class DownloadActions(Part):
             for result in self._best_seeded(results)
         ]
         if not options:
-            await reply.say(_NO_TORRENTS_TEXT.format(name=as_text(title.name)))
+            await reply.say(
+                _NO_TORRENTS_TEXT.format(name=as_text(title.name)),
+                view=self._nothing_found_view(title) if redo_job_id is None else None,
+            )
             return
         await reply.offer(f"{text}{note}", options, placeholder="Choose a version to download...")
 

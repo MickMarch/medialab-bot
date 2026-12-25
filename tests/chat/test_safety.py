@@ -1,9 +1,10 @@
 """Writing never starts, stops or deletes anything; only a button does."""
 
 import pytest
+from medialab_contracts import WatchlistResponse
 
 from medialab_bot.phrases import PHRASES
-from tests.chat.gateway import CHANGING, changes
+from tests.chat.gateway import CHANGING, changes, followed_show
 from tests.test_phrases import TITLES, WITH_TITLE, WITHOUT_TITLE
 
 _FILLERS = {"{title}": "dune", "{person}": "zendaya", "{type}": "movies", "{genre}": "horror"}
@@ -26,8 +27,13 @@ def _every_phrase() -> list[str]:
 _INSISTING = ["yes", "ok", "do it", "yes delete it", "1", "the first one", "2", "the last one"]
 
 
+@pytest.mark.parametrize("updates_only", [False, True])
 @pytest.mark.parametrize("about", ["dune", "the bear", "the bear season 2", "heat"])
-async def test_no_text_ever_changes_anything(mock_client, mick, about) -> None:
+async def test_no_text_ever_changes_anything(mock_client, mick, about, updates_only) -> None:
+    if updates_only:
+        item = followed_show()
+        item.follow.paused = True
+        mock_client.list_watchlist.return_value = WatchlistResponse(items=[item])
     phrases = [p.replace("dune", about) for p in _every_phrase()]
     for text in phrases:
         await mick.write(text)
@@ -61,12 +67,12 @@ def test_the_list_of_changing_calls_is_complete(mock_client) -> None:
         "list_jobs",
         "list_library",
         "list_watchlist",
+        "movie_release",
         "note_bot_person",
         "pause_follow",
         "person_credits",
         "report_credential",
         "report_notice_results",
-        "resume_follow",
         "search_people",
         "search_tmdb",
         "search_tmdb_movie",
@@ -75,6 +81,7 @@ def test_the_list_of_changing_calls_is_complete(mock_client) -> None:
         "title_detail",
         "turn_notices_off",
         "turn_notices_on",
+        "upcoming",
         "videos",
         "watchlist_episodes",
     }

@@ -3,8 +3,10 @@ from medialab_contracts import (
     FollowRequest,
     MediaType,
     MovieFollowRequest,
+    MovieReleaseState,
     SeasonFollowMode,
     SeasonFollowState,
+    UpcomingResponse,
     WatchlistAddRequest,
     WatchlistItem,
     WatchlistResponse,
@@ -16,6 +18,8 @@ from medialab_bot.schemas.watchlist import FollowCheckResponse, FollowedShow
 _WATCHLIST_PATH = f"{API_PREFIX}/watchlist"
 # The gateway searches and submits before it answers.
 _CHECK_TIMEOUT_SECONDS = 120.0
+# A card does not wait longer for a movie's dates; it then shows every button.
+_RELEASE_TIMEOUT_SECONDS = 4.0
 
 
 def _path(media_type: MediaType, tmdb_id: int) -> str:
@@ -27,6 +31,17 @@ class _WatchlistMixin(_BaseClient):
         params = {} if media_type is None else {"media_type": media_type.value}
         data = await self._get(_WATCHLIST_PATH, params=params)
         return self._parse(WatchlistResponse, data)
+
+    async def upcoming(self) -> UpcomingResponse | None:
+        """The release dates ahead of everything followed."""
+        return self._parse(UpcomingResponse, await self._get(f"{_WATCHLIST_PATH}/upcoming"))
+
+    async def movie_release(self, tmdb_id: int) -> MovieReleaseState | None:
+        """Whether a movie is in cinemas or out at home now."""
+        data = await self._get(
+            f"{_path(MediaType.MOVIE, tmdb_id)}/release", timeout=_RELEASE_TIMEOUT_SECONDS
+        )
+        return self._parse(MovieReleaseState, data)
 
     async def add_to_watchlist(
         self, media_type: MediaType, tmdb_id: int, request: WatchlistAddRequest

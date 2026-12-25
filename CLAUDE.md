@@ -36,7 +36,8 @@ turns the text into a `Request` (pure, no I/O), `Commands.run` calls one action
 with a `Reply`. A `Reply` is where answers go: the same action answers a message,
 a menu button and a pick from a list.
 
-**Writing is safe, always:** text may only look, or do what is easy to undo.
+**Writing is safe, always:** text may only look, or do what is easy to undo;
+it never lets a title be downloaded that had updates only.
 Anything else shows a button. When an open list is answered by text ("the second
 one"), an `Option` with `by_text` asks first. `tests/chat/test_safety.py` writes
 every phrase and fails when one reaches a changing gateway call; a new gateway call
@@ -66,6 +67,7 @@ src/medialab_bot/
 ├── commands.py    Request -> action; help and "did not get that"
 ├── memory.py      per person, the last list and title for 30 minutes
 ├── matching.py    finds the title a text means in a list; pure
+├── releases.py    which buttons a movie gets by its release dates, and how dates read
 ├── titles.py      Title: one shape for a title from TMDB, watchlist, job or library
 ├── home_address.py whether an address is one at home; the bot hands out no other
 ├── small_talk.py  the talk lines, no repeats
@@ -87,7 +89,7 @@ src/medialab_bot/
 │                  `Actions` holds them all
 ├── cogs/          notifications (the loop that delivers waiting messages and refreshes the list)
 ├── views/         base (PrivateView, Reply, Option, ActButton, PickView), menu,
-│                  follow (the Auto-download form), form (one line to fill in, in a window)
+│                  follow (the Follow form), form (one line to fill in, in a window)
 └── embeds.py      embed builders
 
 tests/

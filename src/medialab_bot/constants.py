@@ -1,4 +1,4 @@
-from medialab_contracts import WatchlistKind
+from medialab_contracts import FollowLevel
 
 DISCORD_SELECT_OPTION_MAX_LABEL_LENGTH = 100
 DISCORD_SELECT_MAX_OPTIONS = 25
@@ -30,10 +30,13 @@ SHOWN_ERROR_CODES = frozenset(
     }
 )
 
+ONE_TAP_LABEL = "1-tap Download"
+CHOOSE_LABEL = "Download..."
+"""Opens the list of versions."""
+
 IN_LIBRARY_MARKER = "in Jellyfin"
-PAUSED_MARKER = "paused"
-AUTO_MARKER = "auto"
-WATCHLIST_MARKERS = {
-    WatchlistKind.SAVED: PAUSED_MARKER,
-    WatchlistKind.FOLLOWING: AUTO_MARKER,
+UPDATES_MARKER = "updates only"
+FOLLOW_MARKERS = {
+    FollowLevel.DOWNLOAD: "following",
+    FollowLevel.UPDATES: f"following, {UPDATES_MARKER}",
 }

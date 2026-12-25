@@ -25,6 +25,8 @@ OPEN_MENU_LABEL = "Menu"
 _ID_PREFIX = "menu:"
 _OPEN_MENU_ID = f"{_ID_PREFIX}open"
 _BUTTONS_PER_ROW = 4
+# Menus sent under an older name keep working.
+_IDS_OF_RENAMED = {"Following": "watchlist"}
 _WHICH_TYPE = "Movies or shows?"
 
 
@@ -50,7 +52,8 @@ def _menu_choices(actions: "Actions") -> list[Choice]:
     }
     return [
         ("Popular", actions.discover.ask_type),
-        ("Watchlist", _ask(_WHICH_TYPE, of_a_type["watchlist"])),
+        ("Upcoming", watchlist.upcoming),
+        ("Following", _ask(_WHICH_TYPE, of_a_type["watchlist"])),
         ("Library", _ask(_WHICH_TYPE, of_a_type["library"])),
         ("Downloads", actions.status.transfers),
         (
@@ -88,7 +91,7 @@ class MenuView(PrivateView):
                 ActButton(
                     label,
                     act,
-                    custom_id=f"{_ID_PREFIX}{label.casefold()}",
+                    custom_id=f"{_ID_PREFIX}{_IDS_OF_RENAMED.get(label, label.casefold())}",
                     row=position // _BUTTONS_PER_ROW,
                 )
             )

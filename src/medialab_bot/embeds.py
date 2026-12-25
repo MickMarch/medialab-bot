@@ -1,11 +1,7 @@
 from collections.abc import Sequence
 
 import discord
-from medialab_contracts import (
-    PosterSize,
-    WatchlistKind,
-    poster_url,
-)
+from medialab_contracts import FollowLevel, PosterSize, poster_url
 
 from medialab_bot.constants import (
     DISCORD_EMBED_MAX_DESCRIPTION_LENGTH,
@@ -13,7 +9,7 @@ from medialab_bot.constants import (
     DISCORD_EMBED_MAX_FIELDS,
     DISCORD_EMBED_MAX_LENGTH,
     DISCORD_EMBED_MAX_TITLE_LENGTH,
-    WATCHLIST_MARKERS,
+    FOLLOW_MARKERS,
 )
 from medialab_bot.format import as_text, format_progress, shorten
 from medialab_bot.schemas.jobs import JobView
@@ -93,9 +89,9 @@ def display_title(title: str, year: str | None) -> str:
     return f"{title} ({year})" if year else title
 
 
-def watchlist_marker(kind: WatchlistKind | None) -> str:
-    """A title the gateway lists without saying which kind downloads nothing by itself."""
-    return WATCHLIST_MARKERS[kind or WatchlistKind.SAVED]
+def follow_marker(level: FollowLevel | None) -> str:
+    """A title the gateway lists without saying its level downloads nothing by itself."""
+    return FOLLOW_MARKERS[level or FollowLevel.UPDATES]
 
 
 def title_embed(
@@ -120,8 +116,10 @@ def title_embed(
     return embed
 
 
-def title_list_embed(heading: str, lines: Sequence[str]) -> discord.Embed:
-    """As many whole lines as Discord takes."""
+def title_list_embed(
+    heading: str, lines: Sequence[str], *, cut_note: str | None = None
+) -> discord.Embed:
+    """As many whole lines as Discord takes; ``cut_note`` where a line is not one title."""
     shown: list[str] = []
     room = DISCORD_EMBED_MAX_DESCRIPTION_LENGTH
     for line in lines:
@@ -135,5 +133,5 @@ def title_list_embed(heading: str, lines: Sequence[str]) -> discord.Embed:
         color=discord.Color.teal(),
     )
     if len(shown) < len(lines):
-        embed.set_footer(text=f"{len(lines) - len(shown)} more not shown.")
+        embed.set_footer(text=cut_note or f"{len(lines) - len(shown)} more not shown.")
     return embed

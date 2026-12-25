@@ -80,7 +80,7 @@ def plan_text(plan: LibraryDeletionPlan) -> str:
     if count > _MAX_LISTED_FILES:
         lines.append(f"- and {count - _MAX_LISTED_FILES} more")
     if plan.following:
-        lines.append("It is on Auto-download, which will not fetch what you delete again.")
+        lines.append("It is followed. What you delete is not downloaded again.")
     return "\n".join(lines)
 
 
@@ -340,7 +340,7 @@ class LibraryActions(Part):
         if plan.following and plan.season is None and plan.path is None:
             buttons.append(
                 ActButton(
-                    "Delete and stop Auto-download",
+                    "Delete and stop following",
                     partial(self._delete, plan=plan, stop_following=True),
                     once=True,
                     style=discord.ButtonStyle.danger,

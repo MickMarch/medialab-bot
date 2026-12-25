@@ -14,7 +14,8 @@ from tests.helpers import make_interaction
 GUILD_ID = 5
 BUTTONS = [
     "Popular",
-    "Watchlist",
+    "Upcoming",
+    "Following",
     "Library",
     "Downloads",
     "Jobs",
@@ -71,6 +72,12 @@ async def test_the_menu_has_every_button(bot) -> None:
     assert menu.is_persistent()
 
 
+async def test_a_menu_sent_under_the_old_name_still_answers(bot) -> None:
+    ids = {b.label: b.custom_id for b in MenuView(bot.actions, timeout=None).children}
+    assert ids["Following"] == "menu:watchlist"
+    assert len(set(ids.values())) == len(ids)
+
+
 async def test_a_sent_menu_is_not_kept_forever(bot) -> None:
     """The one registered at startup answers its buttons afterwards."""
     assert MenuView(bot.actions).timeout
@@ -80,7 +87,7 @@ async def test_a_sent_menu_is_not_kept_forever(bot) -> None:
     ("button", "answers"),
     [
         ("Popular", ["Movies", "Shows"]),
-        ("Watchlist", ["Movies", "Shows", "Both"]),
+        ("Following", ["Movies", "Shows", "Both"]),
         ("Library", ["Movies", "Shows", "Both"]),
         ("Jobs", ["Latest", "Downloading", "Need attention", "Failed", "Done"]),
         ("Messages on/off", ["On", "Off"]),

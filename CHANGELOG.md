@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `upcoming` lists the release dates ahead of everything followed, and what was cancelled or has ended (MickMarch/medialab#242).
+- When nothing is found for a movie, it can be followed from there and is downloaded once a release appears. The download step of a show offers its new episodes (MickMarch/medialab#242).
+
+### Changed
+
+- Auto-download is now Follow, with two levels: Download automatically, or Updates only, which replaces Pause. The old phrases still work (MickMarch/medialab#242).
+- `resume` shows the button that starts downloading again instead of doing it at once (MickMarch/medialab#242).
+- **Download** is now **1-tap Download** and starts at once from a title; **Choose** is **Download...**. A movie shows only the buttons that fit its release dates (MickMarch/medialab#242).
+
 ## [2.25.0] - 2026-12-23
 
 ### Added

@@ -1,5 +1,5 @@
-"""The options of Auto-download: what to wait for, where to start, and in which
-resolution. Nothing is saved before its button is pressed."""
+"""The options of Follow: whether to download too, what to wait for, where to
+start, and in which resolution. Nothing is saved before its button is pressed."""
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -8,6 +8,7 @@ import discord
 from medialab_contracts import (
     DEFAULT_FOLLOW_RESOLUTION,
     PICK_RESOLUTIONS,
+    FollowLevel,
     FollowRequest,
     FollowStart,
     FollowStartMode,
@@ -18,11 +19,15 @@ from medialab_contracts import (
 )
 
 from medialab_bot.constants import DISCORD_SELECT_MAX_OPTIONS
-from medialab_bot.titles import Title
+from medialab_bot.titles import Title, level_of
 from medialab_bot.views.base import ActButton, PrivateView, Reply
 
-START_LABEL = "Start Auto-download"
+START_LABEL = "Follow"
 SAVE_LABEL = "Save"
+LEVEL_LABELS = {
+    FollowLevel.DOWNLOAD: ("Download automatically", "As soon as it is out"),
+    FollowLevel.UPDATES: ("Updates only", "A message about release dates, no download"),
+}
 QUALITY_LABELS = {
     MovieQuality.HOME: ("Home release", "Waits for the digital or disc version"),
     MovieQuality.CAM_FIRST: (
@@ -48,7 +53,8 @@ class FollowOptions:
     title: Title
     seasons: Sequence[Season] = ()
     current: WatchlistItem | None = None
-    """Set when the title is on Auto-download already."""
+    """Set when the title is followed already."""
+    level: FollowLevel = FollowLevel.DOWNLOAD
     quality: MovieQuality = MovieQuality.HOME
     start: FollowStart = field(default_factory=lambda: FollowStart(mode=FollowStartMode.NEW_ONLY))
     resolution: str = DEFAULT_FOLLOW_RESOLUTION
@@ -58,6 +64,8 @@ class FollowOptions:
         cls, title: Title, seasons: Sequence[Season], current: WatchlistItem | None
     ) -> "FollowOptions":
         options = cls(title=title, seasons=seasons, current=current)
+        if current is not None:
+            options = replace(options, level=level_of(current))
         if current is not None and current.movie is not None:
             options = replace(
                 options, quality=current.movie.quality, resolution=current.movie.resolution
@@ -66,6 +74,9 @@ class FollowOptions:
             options = replace(
                 options, start=current.follow.start, resolution=current.follow.resolution
             )
+        if title.start is not None or title.resolution is not None:
+            # "Follow the bear from season 3" is about downloading.
+            options = replace(options, level=FollowLevel.DOWNLOAD)
         return replace(
             options,
             start=title.start or options.start,
@@ -74,12 +85,15 @@ class FollowOptions:
 
     def request(self) -> Request:
         if not self.title.is_show:
-            return MovieFollowRequest(quality=self.quality, resolution=self.resolution)
+            return MovieFollowRequest(
+                level=self.level, quality=self.quality, resolution=self.resolution
+            )
         kept = self.current.follow if self.current is not None else None
         if kept is None:
-            return FollowRequest(start=self.start, resolution=self.resolution)
+            return FollowRequest(level=self.level, start=self.start, resolution=self.resolution)
         # What only the web UI can choose stays as it was chosen there.
         return FollowRequest(
+            level=self.level,
             start=self.start,
             resolution=self.resolution,
             numbering=kept.numbering,
@@ -113,13 +127,9 @@ class FollowForm(PrivateView):
         super().__init__()
         self.options = options
         self._save = save
-        if options.title.is_show:
-            self.add_item(self._start_field())
-            if options.start.mode is FollowStartMode.FROM:
-                self.add_item(self._episode_field(options.start))
-        else:
-            self.add_item(self._quality_field())
-        self.add_item(self._resolution_field())
+        self.add_item(self._level_field())
+        if options.level is FollowLevel.DOWNLOAD:
+            self._add_download_fields()
         self.add_item(
             ActButton(
                 START_LABEL if options.current is None else SAVE_LABEL,
@@ -129,8 +139,27 @@ class FollowForm(PrivateView):
             )
         )
 
+    def _add_download_fields(self) -> None:
+        if self.options.title.is_show:
+            self.add_item(self._start_field())
+            if self.options.start.mode is FollowStartMode.FROM:
+                self.add_item(self._episode_field(self.options.start))
+        else:
+            self.add_item(self._quality_field())
+        self.add_item(self._resolution_field())
+
     def _with(self, **answers: object) -> "FollowForm":
         return FollowForm(replace(self.options, **answers), self._save)
+
+    def _level_field(self) -> _Field:
+        return _Field(
+            [
+                discord.SelectOption(label=label, value=level.value, description=hint)
+                for level, (label, hint) in LEVEL_LABELS.items()
+            ],
+            self.options.level.value,
+            lambda value: self._with(level=FollowLevel(value)),
+        )
 
     def _quality_field(self) -> _Field:
         return _Field(

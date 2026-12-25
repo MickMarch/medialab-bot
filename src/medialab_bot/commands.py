@@ -1,7 +1,7 @@
 """From what a message asks for to the job that does it.
 
 Nothing here starts, stops or deletes: those jobs show what was understood, with
-a button. Only looking, and what is easy to undo (pause, resume, check, messages
+a button. Only looking, and what is easy to undo (the level of a followed title, check, messages
 on and off), happens at once."""
 
 from collections.abc import Awaitable, Callable
@@ -19,8 +19,8 @@ HELP_TEXT = """**Just write it.** For example:
 **Find** `dune`, `dune 2021`, `movies with zendaya`, `who is in dune`, `trailer for dune`
 **Download** `download dune`, `the bear season 2`, `the bear s02e05`, `dune in 4k`
 **Discover** `what's popular`, `popular horror movies`, `new shows`
-**Auto-download** `add dune to auto download`, `follow the bear from season 3`, \
-`pause the bear`, `stop following the bear`, `my watchlist`
+**Following** `follow dune`, `follow the bear from season 3`, `updates only for the bear`, \
+`stop following the bear`, `following`, `upcoming`
 **Episodes** `episodes of the bear`, `what am I missing from the bear`
 **Jobs** `what's downloading`, `is dune done`, `what failed`, `retry dune`, `redo dune`
 **Library** `do I have dune`, `what movies do I have`, `delete dune`
@@ -32,7 +32,7 @@ Nothing is downloaded, stopped or deleted before you press its button.
 React with \N{WASTEBASKET}\N{VARIATION SELECTOR-16} to a message of mine and I delete it."""
 MISSED_TEXT = (
     "I did not get that, and found no such title. Try `download dune`, `what's downloading` "
-    "or `my watchlist`, or pick one:"
+    "or `upcoming`, or pick one:"
 )
 
 type _Run = Callable[[Reply, Request], Awaitable[None]]
@@ -64,6 +64,7 @@ class Commands:
             Intent.CHOOSE: on_title(a.downloads.choose),
             Intent.POPULAR: lambda reply, r: a.discover.popular(reply, r.media_type, r.genre),
             Intent.WATCHLIST: lambda reply, r: a.watchlist.show_all(reply, r.media_type),
+            Intent.UPCOMING: lambda reply, r: a.watchlist.upcoming(reply, r.media_type),
             Intent.FOLLOW: on_title(a.watchlist.options),
             Intent.PAUSE: in_a_list(a.watchlist.pause),
             Intent.RESUME: in_a_list(a.watchlist.resume),
