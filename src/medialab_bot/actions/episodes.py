@@ -8,7 +8,7 @@ import discord
 from medialab_contracts import EpisodeState, Season, ShowBrowseResponse, WatchlistKind
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part, TitleAct
-from medialab_bot.constants import IN_LIBRARY_MARKER
+from medialab_bot.constants import CHOOSE_LABEL, IN_LIBRARY_MARKER, ONE_TAP_LABEL
 from medialab_bot.embeds import title_list_embed
 from medialab_bot.format import as_text
 from medialab_bot.titles import Title
@@ -19,6 +19,7 @@ NO_SEASONS_TEXT = "TMDB lists no seasons for **{name}** yet."
 NOTHING_MISSING_TEXT = "Nothing is missing from **{name}**: every episode that is out is there."
 _CHOOSE_SEASON = "Choose a season..."
 _CHOOSE_EPISODE = "Choose an episode..."
+RETRY_AUTOMATICALLY_LABEL = "Look for it again"
 # Season 0 is Specials, which no release names as a season.
 _FIRST_SEASON = 1
 
@@ -31,7 +32,7 @@ def episode_state(episode: EpisodeState) -> str:
     if not episode.aired:
         return f"out {episode.air_date.isoformat()}" if episode.air_date else "not out yet"
     if episode.wanted:
-        return "Auto-download will get it"
+        return "will be downloaded automatically"
     return "missing"
 
 
@@ -57,7 +58,7 @@ def as_ranges(numbers: Sequence[int]) -> str:
 
 class EpisodeActions(Part):
     async def load(self, title: Title) -> ShowBrowseResponse | None:
-        """With what Auto-download did, when the show is on it."""
+        """With what following it did, when it is followed."""
         if title.tmdb_id is None:
             return None
         show = await self._client.browse_show(title.tmdb_id)
@@ -212,13 +213,15 @@ class EpisodeActions(Part):
             return
         buttons = [
             ActButton(
-                "Download", partial(self._download, title=title), style=discord.ButtonStyle.primary
+                ONE_TAP_LABEL,
+                partial(self._download, title=title),
+                style=discord.ButtonStyle.primary,
             ),
-            ActButton("Choose", partial(self._choose, title=title)),
+            ActButton(CHOOSE_LABEL, partial(self._choose, title=title)),
         ]
         if show.watchlist_kind is WatchlistKind.FOLLOWING and episode.submitted is not None:
             buttons.append(
-                ActButton("Let Auto-download retry", partial(self._retry, title=title), once=True)
+                ActButton(RETRY_AUTOMATICALLY_LABEL, partial(self._retry, title=title), once=True)
             )
         embed = discord.Embed(
             title=title.name,
@@ -239,7 +242,7 @@ class EpisodeActions(Part):
             and await self._client.retry_episode(title.tmdb_id, title.season, title.episode)
         )
         await reply.say(
-            f"Auto-download will look for **{as_text(title.name)}** again."
+            f"**{as_text(title.name)}** will be looked for again."
             if done
             else "That did not work, nothing was changed. Please try again."
         )

@@ -24,6 +24,7 @@ class Intent(Enum):
     CHOOSE = auto()
     POPULAR = auto()
     WATCHLIST = auto()
+    UPCOMING = auto()
     FOLLOW = auto()
     PAUSE = auto()
     RESUME = auto()
@@ -353,6 +354,20 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
         ),
     ),
     (
+        Intent.UPCOMING,
+        (
+            f"show? me? {_MY} upcoming {{type}}",
+            f"show? me? {_MY} upcoming",
+            f"show? me? {_MY} upcoming|coming releases|dates",
+            f"show? me? {_MY} release dates",
+            "what is coming|upcoming",
+            "what is coming up|out|soon",
+            "what is coming out soon",
+            "what {type} are coming up|out|soon",
+            "what {type} are coming out soon",
+        ),
+    ),
+    (
         Intent.UNFOLLOW,
         (
             "stop following|tracking {title}",
@@ -370,8 +385,9 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             f"show? me? {_MY} {_AUTO}",
             f"what is on|in {_MY} {_LIST}",
             f"what is on|in {_MY} {_AUTO}",
-            "what am i following",
-            "what are we following",
+            f"show? me? {_MY} following list?",
+            "what am|do i following|follow",
+            "what are|do we following|follow",
             "what is auto downloading",
         ),
     ),
@@ -387,12 +403,20 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             "turn on auto downloading|download of|for? {title}",
             "start following {title}",
             "follow|track {title}",
+            "download {title} automatically",
             "add {title}",
         ),
     ),
     (
         Intent.PAUSE,
-        ("pause", "pause {title}", "pause auto downloading|download of|for? {title}"),
+        (
+            "pause",
+            "pause {title}",
+            "pause auto downloading|download of|for? {title}",
+            "updates only",
+            "updates only for|of|on|about {title}",
+            "only updates for|of|on|about {title}",
+        ),
     ),
     (
         Intent.RESUME,

@@ -8,10 +8,18 @@ import discord
 from medialab_contracts import Video
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part, TitleAct
+from medialab_bot.constants import CHOOSE_LABEL, ONE_TAP_LABEL
 from medialab_bot.embeds import title_embed
 from medialab_bot.format import as_text
 from medialab_bot.matching import among, find_titles, the_one
 from medialab_bot.phrases import Wanted, as_title
+from medialab_bot.releases import (
+    ALL_BUTTONS,
+    SHOWTIMES_LABEL,
+    MovieButtons,
+    movie_buttons,
+    showtimes_url,
+)
 from medialab_bot.titles import Title
 from medialab_bot.views.base import ActButton, ActView, Option, Reply
 
@@ -20,6 +28,7 @@ NO_SEASONS_IN_A_MOVIE_TEXT = "**{name}** is a movie, so it has no seasons. Write
 NOTHING_FOUND_TEXT = "Nothing found for **{name}**. Try another spelling."
 WHICH_ONE_TEXT = "Which one?"
 LOOK_IT_UP_LABEL = "Search for it"
+ANOTHER_VERSION_LABEL = "Another version..."
 CHOOSE_TITLE_PLACEHOLDER = "Choose a title..."
 _YOUTUBE_URL = "https://www.youtube.com/watch?v={key}"
 _NO_TRAILER_TEXT = "TMDB has no trailer for **{name}**."
@@ -214,20 +223,48 @@ class TitleActions(Part):
         ) -> ActButton:
             return ActButton(label, partial(self._on_title, title=title, act=act), style=style)
 
-        buttons = [
-            button("Download", actions.downloads.confirm, style=discord.ButtonStyle.primary),
-            button("Choose", actions.downloads.choose),
-            button("Auto-download", actions.watchlist.options, style=discord.ButtonStyle.success),
-            button("Cast", self.cast),
-            button("Trailer", self.trailer),
-        ]
+        fitting = await self._fitting(title)
+        buttons: list[discord.ui.Item] = []
+        if fitting.one_tap:
+            buttons.append(
+                ActButton(
+                    ONE_TAP_LABEL,
+                    partial(self._on_title, title=title, act=actions.downloads.one_tap),
+                    # A second press of an old card would download it twice.
+                    once=not title.is_show or title.season is not None,
+                    style=discord.ButtonStyle.primary,
+                )
+            )
+        if fitting.choose:
+            is_owned_movie = title.in_library and not title.is_show
+            label = ANOTHER_VERSION_LABEL if is_owned_movie else CHOOSE_LABEL
+            buttons.append(button(label, actions.downloads.choose))
+        if fitting.follow or title.is_followed:
+            label = "Following" if title.is_followed else "Follow"
+            buttons.append(
+                button(label, actions.watchlist.options, style=discord.ButtonStyle.success)
+            )
+        if fitting.showtimes:
+            buttons.append(discord.ui.Button(label=SHOWTIMES_LABEL, url=showtimes_url(title.title)))
+        buttons += [button("Cast", self.cast), button("Trailer", self.trailer)]
         if title.is_show:
             buttons.append(button("Episodes", actions.episodes.overview))
         embed = title_embed(
-            title.name, None, overview=title.overview, poster_path=title.poster_path
+            title.name,
+            None,
+            overview="\n\n".join(filter(None, (fitting.dates, title.overview))),
+            poster_path=title.poster_path,
         )
         embed.set_footer(text=title.details)
         await reply.say(embed=embed, view=ActView(*buttons))
+
+    async def _fitting(self, title: Title) -> MovieButtons:
+        """A movie in the library is not offered as a new one."""
+        if title.is_show or title.tmdb_id is None:
+            return ALL_BUTTONS
+        if title.in_library:
+            return MovieButtons(one_tap=False, follow=False)
+        return movie_buttons(await self._client.movie_release(title.tmdb_id), title.year)
 
     async def _described(self, title: Title) -> Title:
         """Jobs and the library know a title by little more than its name."""

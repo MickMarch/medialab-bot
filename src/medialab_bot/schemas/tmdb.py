@@ -1,6 +1,6 @@
 from typing import Any
 
-from medialab_contracts import WatchlistKind
+from medialab_contracts import FollowLevel
 from pydantic import BaseModel
 
 
@@ -13,7 +13,7 @@ class TmdbSearchResult(BaseModel):
     vote_average: float
     poster_path: str | None
     on_watchlist: bool = False
-    watchlist_kind: WatchlistKind | None = None
+    follow_level: FollowLevel | None = None
     in_library: bool = False
 
 

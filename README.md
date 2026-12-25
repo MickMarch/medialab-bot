@@ -60,7 +60,7 @@ the command words do not matter; a title goes to TMDB as it is written.
 | A title or person | `dune`, `find dune 2021`, `movies with zendaya`, `who is in dune`, `trailer for dune` |
 | Downloading | `download dune`, `download the bear season 2`, `the bear s02e05`, `dune in 4k`, `show me versions of dune` |
 | Popular | `what's popular`, `popular horror movies`, `new shows` |
-| Auto-download | `add dune to auto download`, `follow the bear from season 3`, `pause the bear`, `resume`, `check the bear now`, `stop following the bear`, `my watchlist` |
+| Following | `follow dune`, `follow the bear from season 3`, `updates only for the bear`, `check the bear now`, `stop following the bear`, `following`, `upcoming` (the older `add dune to auto download`, `pause the bear`, `resume` and `my watchlist` work too) |
 | Episodes | `episodes of the bear`, `what am I missing from the bear` |
 | Jobs | `what's downloading`, `is dune done`, `what failed`, `retry dune`, `dismiss dune`, `redo dune` |
 | Library | `do I have dune`, `what movies do I have`, `delete dune`, `delete the bear season 1` |
@@ -68,7 +68,8 @@ the command words do not matter; a title goes to TMDB as it is written.
 
 - **Writing never starts, stops or deletes anything.** The bot shows what it
   understood with a button to do it. Only what is easy to undo happens at once:
-  pause, resume, check now, messages on or off. A name that only resembles one on
+  the level of a followed title (updates only, or downloading again), check now,
+  messages on or off. A name that only resembles one on
   the list is asked about first.
 - **It remembers** the last list and title of each person for 30 minutes, so `the
   first one`, `season 2` and `download it` work. A restart forgets them.
@@ -79,6 +80,14 @@ the command words do not matter; a title goes to TMDB as it is written.
   messages not understood. The bot never logs what was written; the gateway
   logs its requests, search text included, like those of the web UI.
 
+## A title's buttons
+
+A movie shows only what fits it: **1-tap Download** (the best version, at once) and
+**Download...** (the list) when it is out at home; **Follow**, **Download...** and
+**Showtimes** (a web search) while it is in cinemas; **Follow** and its dates before
+that. In the library it has **Another version...**. When nothing is found, it can be
+followed from there. Follow has two levels: Download automatically, or Updates only.
+
 ## Removing a message
 
 React with the trash can (`:wastebasket:`) to a message of the bot in a private
@@ -88,7 +97,7 @@ and add it again.
 
 ## The menu
 
-Popular, Watchlist, Library, Downloads, Jobs, Storage, Stop seeding, Delete,
+Popular, Upcoming, Following, Library, Downloads, Jobs, Storage, Stop seeding, Delete,
 Messages on/off and Website. The menu works for good, also after a restart. Other
 buttons stop working after an hour or a restart; write again or open the menu.
 
@@ -107,7 +116,7 @@ Tidy names, Clean up, the other settings and approving people are in the web UI 
 | Titles and people | `GET /search/tmdb`, `GET /search/tmdb/{movie\|show}/{id}/videos`, `GET /titles/{movie\|show}/{id}`, `GET /search/people`, `GET /people/{id}`, `GET /discover/{movie\|show}`, `GET /discover/{movie\|show}/genres` |
 | Downloading | `POST /download/best`, `GET /search/torrents`, `POST /download` |
 | Shows | `GET /shows/{id}`, `GET /watchlist/show/{id}/episodes` |
-| Auto-download | `GET /watchlist`, `PUT` and `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow`, `POST .../follow/pause`, `resume` and `check`, `POST /watchlist/movie/{id}/retry`, `DELETE /watchlist/show/{id}/episodes/{season}/{episode}/submission`, `POST /watchlist/show/{id}/seasons/{season}/decision` |
+| Following | `GET /watchlist`, `GET /watchlist/upcoming`, `GET /watchlist/movie/{id}/release`, `PUT` and `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow`, `POST .../follow/pause`, `resume` and `check`, `POST /watchlist/movie/{id}/retry`, `DELETE /watchlist/show/{id}/episodes/{season}/{episode}/submission`, `POST /watchlist/show/{id}/seasons/{season}/decision` |
 | Jobs | `GET /jobs`, `POST /jobs/{id}/retry`, `dismiss` and `redo`, `GET /transfers`, `POST /transfers/stop-seeding` |
 | Library | `GET /library`, `GET /library/{item}/files`, `POST /library/deletion-plan`, `POST /library/delete`, `GET /storage` |
 | Messages and people | `PUT` and `DELETE /notices/recipients/{id}`, `PUT /bot/people/{id}` |

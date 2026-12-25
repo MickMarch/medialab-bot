@@ -38,6 +38,7 @@ from medialab_contracts import (
     SettingView,
     SuiteSettingsResponse,
     TitleDetail,
+    UpcomingResponse,
     Video,
     VideosResponse,
     VideoType,
@@ -60,7 +61,7 @@ NOW = datetime(2026, 12, 1, tzinfo=UTC)
 DUNE, OLD_DUNE, GET_OUT, BEAR = 438631, 841, 419430, 136315
 DUNE_ITEM, BEAR_ITEM = "a" * 32, "b" * 32
 
-# What changes something. Pausing, checking and messages are easy to undo.
+# What changes something. The level of a followed title, checking and messages are easy to undo.
 CHANGING = (
     "add_to_watchlist",
     "decide_season",
@@ -294,6 +295,7 @@ def make_gateway() -> MagicMock:
         ),
         "browse_show": show(),
         "watchlist_episodes": show(),
+        "upcoming": UpcomingResponse(releases=[], undated=[]),
         "list_watchlist": WatchlistResponse(items=[followed_show(), followed_movie()]),
         "pause_follow": followed_show(),
         "resume_follow": followed_show(),

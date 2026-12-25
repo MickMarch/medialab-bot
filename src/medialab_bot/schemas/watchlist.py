@@ -8,6 +8,6 @@ class FollowCheckResponse(BaseModel):
 
 
 class FollowedShow(ShowBrowseResponse):
-    """A show with what Auto-download did and still wants."""
+    """A show with what following it did and still wants."""
 
     seasons_follow: list[SeasonFollowState] = []

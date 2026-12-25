@@ -577,7 +577,7 @@ async def test_follow_a_movie_uses_the_movie_route(client):
     client._http.put = AsyncMock(return_value=_mock_response(200, _WATCHLIST_ITEM))
     await client.follow(MediaType.MOVIE, 7, body)
     assert client._http.put.call_args.args[0].endswith("/watchlist/movie/7/follow")
-    assert client._http.put.call_args.kwargs["json"] == {"quality": "home", "resolution": "1080p"}
+    assert client._http.put.call_args.kwargs["json"] == body.model_dump(mode="json")
 
 
 async def test_report_credential_posts_the_state_and_expects_no_content(client):

@@ -61,6 +61,7 @@ def test_the_list_of_changing_calls_is_complete(mock_client) -> None:
         "list_jobs",
         "list_library",
         "list_watchlist",
+        "movie_release",
         "note_bot_person",
         "pause_follow",
         "person_credits",
@@ -75,6 +76,7 @@ def test_the_list_of_changing_calls_is_complete(mock_client) -> None:
         "title_detail",
         "turn_notices_off",
         "turn_notices_on",
+        "upcoming",
         "videos",
         "watchlist_episodes",
     }

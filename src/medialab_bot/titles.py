@@ -4,16 +4,19 @@ from dataclasses import dataclass, replace
 
 from medialab_contracts import (
     DiscoverItem,
+    FollowedTitle,
+    FollowLevel,
     FollowStart,
     LibraryTitle,
     MediaType,
     PersonCredit,
     WatchlistAddRequest,
     WatchlistItem,
+    WatchlistKind,
 )
 
 from medialab_bot.constants import IN_LIBRARY_MARKER
-from medialab_bot.embeds import display_title, watchlist_marker
+from medialab_bot.embeds import display_title, follow_marker
 from medialab_bot.format import as_text
 from medialab_bot.media import from_tmdb_media_type
 from medialab_bot.phrases import Wanted
@@ -35,13 +38,13 @@ class Title:
     rating: float | None = None
     in_library: bool = False
     marker: str | None = None
-    """What the watchlist says about it; None when it is not on the list."""
+    """How it is followed; None when it is not."""
     season: int | None = None
     """What the person is after; None is the whole title."""
     episode: int | None = None
     resolution: str | None = None
     start: FollowStart | None = None
-    """Where Auto-download is to begin."""
+    """Where downloading automatically is to begin."""
     typed: str | None = None
     """What was written to find it, searched as well: release names can differ
     from the name TMDB has."""
@@ -51,7 +54,7 @@ class Title:
         return self.media_type is MediaType.SHOW
 
     @property
-    def on_watchlist(self) -> bool:
+    def is_followed(self) -> bool:
         return self.marker is not None
 
     @property
@@ -140,7 +143,7 @@ def from_search(result: TmdbSearchResult, typed: str | None = None) -> Title | N
         poster_path=result.poster_path,
         rating=result.vote_average,
         in_library=result.in_library,
-        marker=watchlist_marker(result.watchlist_kind) if result.on_watchlist else None,
+        marker=follow_marker(result.follow_level) if result.on_watchlist else None,
         typed=typed,
     )
 
@@ -155,8 +158,14 @@ def from_listing(item: DiscoverItem | PersonCredit) -> Title:
         poster_path=item.poster_path,
         rating=item.vote_average,
         in_library=item.in_library,
-        marker=watchlist_marker(item.watchlist_kind) if item.on_watchlist else None,
+        marker=follow_marker(item.follow_level) if item.on_watchlist else None,
     )
+
+
+def level_of(item: WatchlistItem) -> FollowLevel:
+    state = item.follow or item.movie
+    is_paused = state is not None and state.paused
+    return FollowLevel.of(item.kind is not WatchlistKind.FOLLOWING or is_paused)
 
 
 def from_watchlist(item: WatchlistItem) -> Title:
@@ -168,7 +177,18 @@ def from_watchlist(item: WatchlistItem) -> Title:
         overview=item.overview,
         poster_path=item.poster_path,
         in_library=item.in_library,
-        marker=watchlist_marker(item.kind),
+        marker=follow_marker(level_of(item)),
+    )
+
+
+def from_followed(entry: FollowedTitle) -> Title:
+    return Title(
+        media_type=entry.media_type,
+        tmdb_id=entry.tmdb_id,
+        title=entry.title,
+        year=entry.year,
+        poster_path=entry.poster_path,
+        marker=follow_marker(entry.level),
     )
 
 
