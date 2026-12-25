@@ -105,6 +105,8 @@ def _home_text(movie: MovieInCinemas) -> str:
 
 
 def _awaited_text(title: UndatedTitle) -> str:
+    if not title.is_read:
+        return "dates not read yet"
     if title.media_type is MediaType.MOVIE:
         return "no release date announced"
     if title.awaited_season is not None:

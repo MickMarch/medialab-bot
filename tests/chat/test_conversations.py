@@ -529,7 +529,13 @@ async def test_upcoming(mock_client, mick) -> None:
         ],
         in_cinemas=[MovieInCinemas(tmdb_id=GET_OUT, media_type=MediaType.MOVIE, title="Get Out")],
         undated=[
-            UndatedTitle(tmdb_id=1, media_type=MediaType.SHOW, title="Severance", awaited_season=3)
+            UndatedTitle(
+                tmdb_id=1,
+                media_type=MediaType.SHOW,
+                title="Severance",
+                is_read=True,
+                awaited_season=3,
+            )
         ],
         ended=[
             EndedTitle(
