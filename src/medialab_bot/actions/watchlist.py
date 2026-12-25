@@ -136,15 +136,16 @@ class WatchlistActions(Part):
         if response is None:
             await reply.say(NO_ANSWER_MESSAGE)
             return
+        playing = [m for m in response.in_cinemas if media_type in (None, m.media_type)]
         releases = [r for r in response.releases if media_type in (None, r.media_type)]
         undated = [t for t in response.undated if media_type in (None, t.media_type)]
         ended = [t for t in response.ended if media_type in (None, t.media_type)]
-        if not releases and not undated and not ended:
+        if not (playing or releases or undated or ended):
             await reply.say(EMPTY_MESSAGE)
             return
         # A movie can have two dates.
         followed: dict[tuple[MediaType, int], FollowedTitle] = {}
-        for entry in (*releases, *ended, *undated):
+        for entry in (*playing, *releases, *ended, *undated):
             followed.setdefault((entry.media_type, entry.tmdb_id), entry)
         titles = [from_followed(entry) for entry in followed.values()]
         await reply.offer(
@@ -160,7 +161,7 @@ class WatchlistActions(Part):
             ],
             embed=title_list_embed(
                 _UPCOMING_HEADING,
-                upcoming_lines(releases, undated, ended),
+                upcoming_lines(playing, releases, undated, ended),
                 cut_note=_UPCOMING_CUT_NOTE,
             ),
             placeholder="Choose a title...",

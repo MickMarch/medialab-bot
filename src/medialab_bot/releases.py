@@ -4,14 +4,16 @@ how release dates read. The table is in docs/specs/following.md of the workspace
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from itertools import batched
 from urllib.parse import quote_plus
 
 from medialab_contracts import (
     EndedTitle,
     FollowedTitle,
+    MediaType,
+    MovieInCinemas,
     MovieReleaseState,
     ReleaseKind,
+    UndatedTitle,
     UpcomingRelease,
 )
 
@@ -21,7 +23,7 @@ SHOWTIMES_LABEL = "Showtimes"
 _SHOWTIMES_URL = "https://www.google.com/search?q={query}"
 _SHOWTIMES_QUERY = "{title} showtimes near me"
 _MAX_URL_LENGTH = 512  # of a Discord button
-_UNDATED_PER_LINE = 5
+_CINEMAS_HEADING = "**In cinemas now**"
 _SOON_DAYS = 7
 _SOON_HEADING = f"**Next {_SOON_DAYS} days**"
 _LATER_HEADING = "**Later**"
@@ -91,25 +93,51 @@ def showtimes_url(title: str) -> str:
     return url if len(url) <= _MAX_URL_LENGTH else showtimes_url(title[:-1])
 
 
+def _line(title: FollowedTitle, text: str, scope: str = "") -> str:
+    """``**Severance** (show), season 3 - starts 14 May``."""
+    return f"**{as_text(title.title)}** ({title.media_type.value}){scope} - {text}"
+
+
+def _home_text(movie: MovieInCinemas) -> str:
+    if movie.home_date is None:
+        return "no home release date yet"
+    return f"{_KIND_TEXT[ReleaseKind.HOME]} {day_text(movie.home_date)}"
+
+
+def _awaited_text(title: UndatedTitle) -> str:
+    if not title.is_read:
+        return "dates not read yet"
+    if title.media_type is MediaType.MOVIE:
+        return "no release date announced"
+    if title.awaited_season is not None:
+        season = f"season {title.awaited_season}"
+        return f"more of {season} to come" if title.is_rest_of_season else f"{season} announced"
+    if title.last_episode_on is None:
+        return "no season announced"
+    return f"no new season announced, last episode {day_text(title.last_episode_on)}"
+
+
 def _release_line(release: UpcomingRelease) -> str:
-    """``**Severance**, season 3 - starts 14 May``."""
     scope = "" if release.season is None else f", season {release.season}"
     if release.episode is not None:
         scope += f" episode {release.episode}"
     when = f"{_KIND_TEXT[release.kind]} {day_text(release.day)}".strip()
-    return f"**{as_text(release.title)}**{scope} - {when}"
+    return _line(release, when, scope)
 
 
 def upcoming_lines(
+    in_cinemas: Sequence[MovieInCinemas],
     releases: Sequence[UpcomingRelease],
-    undated: Sequence[FollowedTitle],
+    undated: Sequence[UndatedTitle],
     ended: Sequence[EndedTitle],
 ) -> list[str]:
-    """The dates of the next days, the later ones, what was cancelled or has
+    """What is in cinemas, the dates of the next days, the later ones, what was cancelled or has
     ended, and what has no date; only what there is. The longest group is last,
     where a full message is cut."""
     last_soon = local_today() + timedelta(days=_SOON_DAYS)
     lines: list[str] = []
+    if in_cinemas:
+        lines += [_CINEMAS_HEADING, *(_line(m, _home_text(m)) for m in in_cinemas), ""]
     for heading, group in (
         (_SOON_HEADING, [r for r in releases if r.day <= last_soon]),
         (_LATER_HEADING, [r for r in releases if r.day > last_soon]),
@@ -118,11 +146,9 @@ def upcoming_lines(
             lines += [heading, *map(_release_line, group), ""]
     if ended:
         lines.append(_ENDED_HEADING)
-        lines += [f"**{as_text(t.title)}** - {t.ending.value}" for t in ended]
+        lines += [_line(t, t.ending.value) for t in ended]
         lines.append("")
     if undated:
         lines.append(_UNDATED_HEADING)
-        lines += [
-            ", ".join(as_text(t.title) for t in row) for row in batched(undated, _UNDATED_PER_LINE)
-        ]
+        lines += [_line(t, _awaited_text(t)) for t in undated]
     return lines

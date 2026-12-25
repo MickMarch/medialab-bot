@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `upcoming` starts with what is in cinemas now, and says for each title without a date what it waits for (MickMarch/medialab#247).
+
 ## [2.26.0] - 2026-12-25
 
 ### Added

@@ -10,13 +10,13 @@ from medialab_contracts import (
     DownloadOffer,
     EndedTitle,
     ExistingCopy,
-    FollowedTitle,
     FollowLevel,
     FollowRequest,
     FollowStartMode,
     MediaType,
     MovieFollowRequest,
     MovieFollowState,
+    MovieInCinemas,
     MovieQuality,
     MovieReleaseState,
     MovieStage,
@@ -29,6 +29,7 @@ from medialab_contracts import (
     SubmissionState,
     TitleDetail,
     TitleEnding,
+    UndatedTitle,
     UpcomingRelease,
     UpcomingResponse,
     VideosResponse,
@@ -526,7 +527,16 @@ async def test_upcoming(mock_client, mick) -> None:
             UpcomingRelease(**dune, kind=ReleaseKind.HOME, day=_in_days(60)),
             UpcomingRelease(**bear, kind=ReleaseKind.SEASON_START, day=_in_days(90), season=6),
         ],
-        undated=[FollowedTitle(tmdb_id=1, media_type=MediaType.SHOW, title="Severance")],
+        in_cinemas=[MovieInCinemas(tmdb_id=GET_OUT, media_type=MediaType.MOVIE, title="Get Out")],
+        undated=[
+            UndatedTitle(
+                tmdb_id=1,
+                media_type=MediaType.SHOW,
+                title="Severance",
+                is_read=True,
+                awaited_season=3,
+            )
+        ],
         ended=[
             EndedTitle(
                 tmdb_id=2, media_type=MediaType.SHOW, title="Stick", ending=TitleEnding.CANCELLED
@@ -535,21 +545,23 @@ async def test_upcoming(mock_client, mick) -> None:
     )
     shown = await mick.write("upcoming")
     order = [
+        "In cinemas now",
+        "**Get Out** (movie) - no home release date yet",
         "Next 7 days",
-        f"**Dune: Part Two** - in cinemas {day_text(_in_days(2))}",
-        "**The Bear**, season 5 episode 2 - ",
+        f"**Dune: Part Two** (movie) - in cinemas {day_text(_in_days(2))}",
+        "**The Bear** (show), season 5 episode 2 - ",
         "Later",
-        "**Dune: Part Two** - out at home ",
-        "**The Bear**, season 6 - starts ",
+        "**Dune: Part Two** (movie) - out at home ",
+        "**The Bear** (show), season 6 - starts ",
         "Cancelled or ended",
-        "**Stick** - cancelled",
+        "**Stick** (show) - cancelled",
         "No date yet",
-        "Severance",
+        "**Severance** (show) - season 3 announced",
     ]
     places = [shown.text.index(part) for part in order]
     assert places == sorted(places)
-    assert shown.options == ["Dune: Part Two", "The Bear", "Stick", "Severance"]
-    assert "Following" in (await mick.write("the first one")).text
+    assert shown.options == ["Get Out", "Dune: Part Two", "The Bear", "Stick", "Severance"]
+    assert "Following" in (await mick.write("the second one")).text
     assert "Dune" not in (await mick.write("upcoming shows")).text
 
 
@@ -558,11 +570,11 @@ async def test_a_long_upcoming_list_loses_only_titles_without_a_date(mock_client
     name = "A Show With A Rather Long Name {}"
     mock_client.upcoming.return_value = UpcomingResponse(
         releases=[],
-        undated=[FollowedTitle(**show, tmdb_id=10 + i, title=name.format(i)) for i in range(150)],
+        undated=[UndatedTitle(**show, tmdb_id=10 + i, title=name.format(i)) for i in range(150)],
         ended=[EndedTitle(**show, tmdb_id=2, title="Stick", ending=TitleEnding.CANCELLED)],
     )
     shown = await mick.write("upcoming")
-    assert "**Stick** - cancelled" in shown.text and name.format(50) in shown.text
+    assert "**Stick** (show) - cancelled" in shown.text and name.format(50) in shown.text
     assert "There is more than fits here." in shown.text
 
 
