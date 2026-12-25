@@ -4,6 +4,7 @@ how release dates read. The table is in docs/specs/following.md of the workspace
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from itertools import batched
 from urllib.parse import quote_plus
 
 from medialab_contracts import (
@@ -19,6 +20,8 @@ from medialab_bot.format import as_text
 SHOWTIMES_LABEL = "Showtimes"
 _SHOWTIMES_URL = "https://www.google.com/search?q={query}"
 _SHOWTIMES_QUERY = "{title} showtimes near me"
+_MAX_URL_LENGTH = 512  # of a Discord button
+_UNDATED_PER_LINE = 5
 _SOON_DAYS = 7
 _SOON_HEADING = f"**Next {_SOON_DAYS} days**"
 _LATER_HEADING = "**Later**"
@@ -83,7 +86,9 @@ def movie_buttons(release: MovieReleaseState | None, year: str | None) -> MovieB
 
 
 def showtimes_url(title: str) -> str:
-    return _SHOWTIMES_URL.format(query=quote_plus(_SHOWTIMES_QUERY.format(title=title)))
+    url = _SHOWTIMES_URL.format(query=quote_plus(_SHOWTIMES_QUERY.format(title=title)))
+    # Letters outside English take up to twelve characters each.
+    return url if len(url) <= _MAX_URL_LENGTH else showtimes_url(title[:-1])
 
 
 def _release_line(release: UpcomingRelease) -> str:
@@ -100,8 +105,9 @@ def upcoming_lines(
     undated: Sequence[FollowedTitle],
     ended: Sequence[EndedTitle],
 ) -> list[str]:
-    """The dates of the next days, the later ones, what has none, and what was
-    cancelled or has ended; only what there is."""
+    """The dates of the next days, the later ones, what was cancelled or has
+    ended, and what has no date; only what there is. The longest group is last,
+    where a full message is cut."""
     last_soon = local_today() + timedelta(days=_SOON_DAYS)
     lines: list[str] = []
     for heading, group in (
@@ -110,9 +116,13 @@ def upcoming_lines(
     ):
         if group:
             lines += [heading, *map(_release_line, group), ""]
-    if undated:
-        lines += [_UNDATED_HEADING, ", ".join(as_text(t.title) for t in undated), ""]
     if ended:
         lines.append(_ENDED_HEADING)
         lines += [f"**{as_text(t.title)}** - {t.ending.value}" for t in ended]
+        lines.append("")
+    if undated:
+        lines.append(_UNDATED_HEADING)
+        lines += [
+            ", ".join(as_text(t.title) for t in row) for row in batched(undated, _UNDATED_PER_LINE)
+        ]
     return lines

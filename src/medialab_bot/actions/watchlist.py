@@ -62,6 +62,7 @@ _PACK_CHOICES = {
     SeasonFollowMode.PACK_RETRY_SEEDERS: "accept fewer seeders",
     SeasonFollowMode.EPISODES: "episode by episode",
 }
+_UPCOMING_CUT_NOTE = "There is more than fits here."
 
 type _KnownItemAct = Callable[..., Awaitable[None]]
 type _ItemAct = Callable[[Reply, WatchlistItem], Awaitable[None]]
@@ -143,7 +144,7 @@ class WatchlistActions(Part):
             return
         # A movie can have two dates.
         followed: dict[tuple[MediaType, int], FollowedTitle] = {}
-        for entry in (*releases, *undated, *ended):
+        for entry in (*releases, *ended, *undated):
             followed.setdefault((entry.media_type, entry.tmdb_id), entry)
         titles = [from_followed(entry) for entry in followed.values()]
         await reply.offer(
@@ -157,7 +158,11 @@ class WatchlistActions(Part):
                 )
                 for title in titles
             ],
-            embed=title_list_embed(_UPCOMING_HEADING, upcoming_lines(releases, undated, ended)),
+            embed=title_list_embed(
+                _UPCOMING_HEADING,
+                upcoming_lines(releases, undated, ended),
+                cut_note=_UPCOMING_CUT_NOTE,
+            ),
             placeholder="Choose a title...",
         )
 
@@ -365,7 +370,7 @@ class WatchlistActions(Part):
         item = next((i for i in response.items if from_watchlist(i).is_same_as(title)), None)
         if item is not None and item.kind is WatchlistKind.FOLLOWING:
             # Its own options stay.
-            await self._show(reply, item=item)
+            await (self.resume_item if is_updates_only(item) else self._show)(reply, item=item)
             return
         await self._save(title, reply, MovieFollowRequest(level=FollowLevel.DOWNLOAD))
 
@@ -416,7 +421,21 @@ class WatchlistActions(Part):
         await self._at_once(reply, wanted, LEVEL_LABELS[FollowLevel.UPDATES][0], self.pause_item)
 
     async def resume(self, reply: Reply, wanted: Wanted) -> None:
-        await self._at_once(reply, wanted, LEVEL_LABELS[FollowLevel.DOWNLOAD][0], self.resume_item)
+        """Asks: a title with updates only may never have been meant for downloading."""
+        await self._listed(reply, wanted, self._confirm_resume)
+
+    async def _confirm_resume(self, reply: Reply, item: WatchlistItem) -> None:
+        reply.talk.title = from_watchlist(item)
+        if not is_updates_only(item):
+            await self._show(reply, item=item)
+            return
+        button = ActButton(
+            LEVEL_LABELS[FollowLevel.DOWNLOAD][0],
+            partial(self.resume_item, item=item),
+            once=True,
+            style=discord.ButtonStyle.primary,
+        )
+        await reply.say(f"Download **{_name(item)}** automatically?", view=ActView(button))
 
     async def check(self, reply: Reply, wanted: Wanted) -> None:
         await self._at_once(reply, wanted, "Check now", self.check_item)

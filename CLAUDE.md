@@ -36,7 +36,8 @@ turns the text into a `Request` (pure, no I/O), `Commands.run` calls one action
 with a `Reply`. A `Reply` is where answers go: the same action answers a message,
 a menu button and a pick from a list.
 
-**Writing is safe, always:** text may only look, or do what is easy to undo.
+**Writing is safe, always:** text may only look, or do what is easy to undo;
+it never lets a title be downloaded that had updates only.
 Anything else shows a button. When an open list is answered by text ("the second
 one"), an `Option` with `by_text` asks first. `tests/chat/test_safety.py` writes
 every phrase and fails when one reaches a changing gateway call; a new gateway call

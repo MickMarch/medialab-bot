@@ -58,6 +58,10 @@ class Title:
         return self.marker is not None
 
     @property
+    def is_downloaded_automatically(self) -> bool:
+        return self.marker == follow_marker(FollowLevel.DOWNLOAD)
+
+    @property
     def name(self) -> str:
         """``The Bear (2022), season 2, episode 5``."""
         parts = [self.name_without_scope]

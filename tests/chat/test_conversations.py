@@ -2,6 +2,7 @@
 
 import logging
 from datetime import date, timedelta
+from types import SimpleNamespace
 
 import pytest
 from medialab_contracts import (
@@ -26,6 +27,7 @@ from medialab_contracts import (
     SeasonFollowMode,
     SeasonFollowState,
     SubmissionState,
+    TitleDetail,
     TitleEnding,
     UpcomingRelease,
     UpcomingResponse,
@@ -34,16 +36,22 @@ from medialab_contracts import (
     WatchlistResponse,
 )
 
-from medialab_bot.actions.downloads import DOWNLOAD_FAILED_MESSAGE, VPN_NOT_BOUND_MESSAGE
+from medialab_bot.actions.downloads import (
+    DOWNLOAD_FAILED_MESSAGE,
+    VPN_NOT_BOUND_MESSAGE,
+    DownloadActions,
+)
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE
-from medialab_bot.actions.titles import NO_TITLE_YET_MESSAGE
+from medialab_bot.actions.titles import NO_TITLE_YET_MESSAGE, TitleActions
 from medialab_bot.commands import HELP_TEXT, MISSED_TEXT
+from medialab_bot.embeds import follow_marker
 from medialab_bot.memory import REMEMBERED_SECONDS, Memory
-from medialab_bot.releases import day_text, local_today
+from medialab_bot.releases import day_text, local_today, showtimes_url
 from medialab_bot.schemas.errors import GatewayError
 from medialab_bot.schemas.jobs import JobsResponse
 from medialab_bot.schemas.watchlist import FollowCheckResponse
 from medialab_bot.tally import Kind, Tally
+from medialab_bot.titles import Title
 from medialab_bot.views.menu import MENU_TEXT
 from tests.chat.gateway import (
     BEAR,
@@ -440,10 +448,20 @@ async def test_options_of_a_listed_show_keep_what_the_web_chose(mock_client, mic
 
 async def test_the_level_and_check_happen_at_once(mock_client, mick) -> None:
     assert "**The Bear (2022)**: updates only" in (await mick.write("pause the bear")).text
-    assert "automatically again" in (await mick.write("resume it")).text
     assert "nothing new" in (await mick.write("check the bear now")).text
     mock_client.check_follow.return_value = FollowCheckResponse(submitted=["S01E02"])
     assert "started S01E02" in (await mick.write("check the bear")).text
+
+
+async def test_downloading_again_takes_a_button(mock_client, mick) -> None:
+    item = followed_show()
+    item.follow.paused = True
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[item])
+    asked = await mick.write("resume the bear")
+    assert "Download **The Bear (2022)** automatically?" in asked.text
+    assert changes(mock_client) == []
+    assert "automatically again" in (await mick.press("Download automatically")).text
+    mock_client.resume_follow.assert_awaited_once_with(MediaType.SHOW, BEAR)
 
 
 async def test_a_title_not_on_the_list(mick) -> None:
@@ -523,16 +541,29 @@ async def test_upcoming(mock_client, mick) -> None:
         "Later",
         "**Dune: Part Two** - out at home ",
         "**The Bear**, season 6 - starts ",
-        "No date yet",
-        "Severance",
         "Cancelled or ended",
         "**Stick** - cancelled",
+        "No date yet",
+        "Severance",
     ]
     places = [shown.text.index(part) for part in order]
     assert places == sorted(places)
-    assert shown.options == ["Dune: Part Two", "The Bear", "Severance", "Stick"]
+    assert shown.options == ["Dune: Part Two", "The Bear", "Stick", "Severance"]
     assert "Following" in (await mick.write("the first one")).text
     assert "Dune" not in (await mick.write("upcoming shows")).text
+
+
+async def test_a_long_upcoming_list_loses_only_titles_without_a_date(mock_client, mick) -> None:
+    show = {"media_type": MediaType.SHOW}
+    name = "A Show With A Rather Long Name {}"
+    mock_client.upcoming.return_value = UpcomingResponse(
+        releases=[],
+        undated=[FollowedTitle(**show, tmdb_id=10 + i, title=name.format(i)) for i in range(150)],
+        ended=[EndedTitle(**show, tmdb_id=2, title="Stick", ending=TitleEnding.CANCELLED)],
+    )
+    shown = await mick.write("upcoming")
+    assert "**Stick** - cancelled" in shown.text and name.format(50) in shown.text
+    assert "There is more than fits here." in shown.text
 
 
 async def test_nothing_upcoming(mock_client, mick) -> None:
@@ -609,6 +640,68 @@ async def test_following_from_there_keeps_the_options_of_a_followed_movie(
     await mick.write("show me versions of get out 2017")
     await mick.press("Follow, and download it when one appears")
     assert changes(mock_client) == []
+
+
+async def test_a_movie_with_updates_only_can_be_downloaded_from_there(mock_client, mick) -> None:
+    item = followed_movie(tmdb_id=GET_OUT)
+    item.movie.paused = True
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[item])
+    mock_client.search_torrents.return_value = torrents({})
+    await mick.write("show me versions of get out 2017")
+    await mick.press("Follow, and download it when one appears")
+    mock_client.resume_follow.assert_awaited_once_with(MediaType.MOVIE, GET_OUT)
+
+
+@pytest.mark.parametrize(
+    ("title", "is_offered"),
+    [
+        ({}, True),
+        ({"marker": follow_marker(FollowLevel.UPDATES)}, True),
+        ({"marker": follow_marker(FollowLevel.DOWNLOAD)}, False),
+        ({"in_library": True}, False),
+        ({"media_type": MediaType.SHOW}, False),
+    ],
+)
+def test_waiting_is_offered_where_it_helps(title, is_offered) -> None:
+    movie = Title(**{"media_type": MediaType.MOVIE, "tmdb_id": 1, "title": "Dune"} | title)
+    assert DownloadActions._can_wait_for(movie) is is_offered
+
+
+async def test_a_redo_that_finds_nothing_offers_no_follow(mock_client, mick) -> None:
+    mock_client.search_torrents.return_value = torrents({})
+    await mick.write("redo dune")
+    assert "Follow, and download it when one appears" not in mick.last.buttons
+
+
+async def test_the_last_one_is_the_last_season(mock_client, mick) -> None:
+    _nothing_listed(mock_client)
+    seasons = [o for o in (await mick.write("download the bear")).options if "eason" in o]
+    assert seasons[-1].split()[1] in (await mick.write("the last one")).text
+    assert "Follow" not in mick.last.text
+
+
+async def test_a_job_knows_how_its_title_is_followed(mock_client) -> None:
+    mock_client.title_detail.return_value = TitleDetail(
+        media_type=MediaType.MOVIE,
+        tmdb_id=DUNE,
+        title="Dune",
+        in_library=True,
+        on_watchlist=True,
+        follow_level=FollowLevel.UPDATES,
+    )
+    bare = Title(media_type=MediaType.MOVIE, tmdb_id=DUNE, title="Dune")
+    known = await TitleActions._described(SimpleNamespace(_client=mock_client), bare)
+    assert (known.in_library, known.marker) == (True, follow_marker(FollowLevel.UPDATES))
+
+
+@pytest.mark.parametrize("title", ["\u6c99\u4e18" * 150, "Dune " * 100])
+def test_a_showtimes_address_fits_a_button(title) -> None:
+    assert len(showtimes_url(title)) <= 512
+
+
+async def test_the_page_name_works_as_the_list(mock_client, mick) -> None:
+    asked = await mick.write("remove the bear from following")
+    assert "Stop following **The Bear (2022)**?" in asked.text
 
 
 async def test_the_download_step_of_a_show_offers_new_episodes(mock_client, mick) -> None:

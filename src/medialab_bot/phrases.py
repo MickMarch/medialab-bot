@@ -149,7 +149,7 @@ _TYPES = {
     **dict.fromkeys(("show", "shows", "series"), MediaType.SHOW),
 }
 
-_LIST = "watchlist|list"
+_LIST = "watchlist|list|following"
 _AUTO = "auto download|downloads list?"
 _MY = "my|the|our?"
 

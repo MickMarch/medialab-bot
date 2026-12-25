@@ -136,7 +136,6 @@ async def test_a_job_of_another_season_is_not_meant(mock_client, mick) -> None:
     ("text", "button", "call"),
     [
         ("pause the beer", "Updates only", "pause_follow"),
-        ("resume the beer", "Download automatically", "resume_follow"),
         ("check the beer", "Check now", "check_follow"),
     ],
 )

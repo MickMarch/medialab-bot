@@ -116,8 +116,10 @@ def title_embed(
     return embed
 
 
-def title_list_embed(heading: str, lines: Sequence[str]) -> discord.Embed:
-    """As many whole lines as Discord takes."""
+def title_list_embed(
+    heading: str, lines: Sequence[str], *, cut_note: str | None = None
+) -> discord.Embed:
+    """As many whole lines as Discord takes; ``cut_note`` where a line is not one title."""
     shown: list[str] = []
     room = DISCORD_EMBED_MAX_DESCRIPTION_LENGTH
     for line in lines:
@@ -131,5 +133,5 @@ def title_list_embed(heading: str, lines: Sequence[str]) -> discord.Embed:
         color=discord.Color.teal(),
     )
     if len(shown) < len(lines):
-        embed.set_footer(text=f"{len(lines) - len(shown)} more not shown.")
+        embed.set_footer(text=cut_note or f"{len(lines) - len(shown)} more not shown.")
     return embed

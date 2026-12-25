@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Auto-download is now Follow, with two levels: Download automatically, or Updates only, which replaces Pause. The old phrases still work (MickMarch/medialab#242).
+- `resume` shows the button that starts downloading again instead of doing it at once (MickMarch/medialab#242).
 - **Download** is now **1-tap Download** and starts at once from a title; **Choose** is **Download...**. A movie shows only the buttons that fit its release dates (MickMarch/medialab#242).
 
 ## [2.25.0] - 2026-12-23

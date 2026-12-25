@@ -9,7 +9,7 @@ from medialab_contracts import Video
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part, TitleAct
 from medialab_bot.constants import CHOOSE_LABEL, ONE_TAP_LABEL
-from medialab_bot.embeds import title_embed
+from medialab_bot.embeds import follow_marker, title_embed
 from medialab_bot.format import as_text
 from medialab_bot.matching import among, find_titles, the_one
 from medialab_bot.phrases import Wanted, as_title
@@ -84,16 +84,21 @@ class TitleActions(Part):
             return None, talk.title.narrowed(wanted) if talk.title is not None else None
         if wanted.position is None or not talk.options:
             return None
-        if wanted.is_number and any(o.number is not None for o in talk.options):
-            numbered = [o for o in talk.options if o.number == wanted.position]
-            if len(numbered) != 1:
+        options = talk.options
+        numbered = [o for o in options if o.number is not None]
+        if wanted.is_number and numbered:
+            same = [o for o in numbered if o.number == wanted.position]
+            if len(same) != 1:
                 return None
-            option = numbered[0]
+            option = same[0]
         else:
+            if wanted.position < 0 and numbered:
+                # The last season, not what is offered below the seasons.
+                options = numbered
             index = wanted.position - 1 if wanted.position > 0 else wanted.position
-            if not -len(talk.options) <= index < len(talk.options):
+            if not -len(options) <= index < len(options):
                 return None
-            option = talk.options[index]
+            option = options[index]
         return option, option.title.narrowed(wanted) if option.title is not None else None
 
     @staticmethod
@@ -280,6 +285,8 @@ class TitleActions(Part):
             overview=detail.overview,
             poster_path=detail.poster_path,
             rating=detail.vote_average,
+            in_library=title.in_library or detail.in_library,
+            marker=follow_marker(detail.follow_level) if detail.on_watchlist else title.marker,
         )
 
     async def cast(self, reply: Reply, title: Title) -> None:

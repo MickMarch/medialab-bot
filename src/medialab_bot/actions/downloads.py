@@ -37,9 +37,9 @@ VPN_NOT_BOUND_MESSAGE = (
 )
 NOTHING_GOOD_TEXT = "**{name}**: no release was good enough to pick by itself."
 NOT_OUT_YET_TEXT = (
-    "**{name}** is not out at home yet. Anything found now is a cinema recording or a fake. "
-    "Follow it, and it is downloaded once it is out."
+    "**{name}** is not out at home yet. Anything found now is a cinema recording or a fake."
 )
+_FOLLOW_IT_TEXT = " Follow it, and it is downloaded once it is out."
 KEEP_BOTH_LABEL = "Keep both"
 REPLACE_LABEL = "Replace"
 DOWNLOAD_LABEL = "Download"
@@ -131,9 +131,15 @@ class DownloadActions(Part):
     async def _follow_from(self, reply: Reply, *, title: Title) -> None:
         await self._actions.watchlist.options(reply, title)
 
+    @staticmethod
+    def _can_wait_for(title: Title) -> bool:
+        """A new movie may appear later. One in the library has its download."""
+        is_covered = title.is_show or title.in_library or title.is_downloaded_automatically
+        return not is_covered and title.tmdb_id is not None
+
     def _nothing_found_view(self, title: Title, *buttons: ActButton) -> ActView:
-        """With Follow for a movie, which may appear later."""
-        if title.is_show or title.is_followed or title.tmdb_id is None:
+        """With Follow for a movie that can be waited for."""
+        if not self._can_wait_for(title):
             return ActView(*buttons)
         follow = ActButton(
             FOLLOW_UNTIL_FOUND_LABEL,
@@ -179,6 +185,8 @@ class DownloadActions(Part):
             await self._offer_lower(reply, title, result.resolution, result.offer, existing)
         else:
             text = NOT_OUT_YET_TEXT if result.not_out_yet else NOTHING_GOOD_TEXT
+            if result.not_out_yet and self._can_wait_for(title):
+                text += _FOLLOW_IT_TEXT
             await reply.say(
                 text.format(name=as_text(title.name)),
                 view=self._nothing_found_view(
@@ -298,7 +306,7 @@ class DownloadActions(Part):
         if not options:
             await reply.say(
                 _NO_TORRENTS_TEXT.format(name=as_text(title.name)),
-                view=self._nothing_found_view(title),
+                view=self._nothing_found_view(title) if redo_job_id is None else None,
             )
             return
         await reply.offer(f"{text}{note}", options, placeholder="Choose a version to download...")

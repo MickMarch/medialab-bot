@@ -72,6 +72,7 @@ CHANGING = (
     "follow",
     "redo",
     "remove_from_watchlist",
+    "resume_follow",
     "retry_episode",
     "retry_job",
     "retry_movie",
