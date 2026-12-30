@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.29.0] - 2026-12-30
+
 ### Added
 
 - `add dune`, `add the bear` and `add the bear season 2`: a movie that is out or one season is fetched after the button; a movie that is not out, or a show, shows its options first (MickMarch/medialab#260).
