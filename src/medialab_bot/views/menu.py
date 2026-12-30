@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from medialab_contracts import MediaType
 
+from medialab_bot.constants import COMING_UP
 from medialab_bot.views.base import (
     VIEW_TIMEOUT_SECONDS,
     Act,
@@ -26,7 +27,7 @@ _ID_PREFIX = "menu:"
 _OPEN_MENU_ID = f"{_ID_PREFIX}open"
 _BUTTONS_PER_ROW = 4
 # Menus sent under an older name keep working.
-_IDS_OF_RENAMED = {"Following": "watchlist"}
+_IDS_OF_RENAMED = {COMING_UP: "watchlist", "Release dates": "upcoming"}
 _WHICH_TYPE = "Movies or shows?"
 
 
@@ -52,8 +53,8 @@ def _menu_choices(actions: "Actions") -> list[Choice]:
     }
     return [
         ("Popular", actions.discover.ask_type),
-        ("Upcoming", watchlist.upcoming),
-        ("Following", _ask(_WHICH_TYPE, of_a_type["watchlist"])),
+        ("Release dates", watchlist.upcoming),
+        (COMING_UP, _ask(_WHICH_TYPE, of_a_type["watchlist"])),
         ("Library", _ask(_WHICH_TYPE, of_a_type["library"])),
         ("Downloads", actions.status.transfers),
         (

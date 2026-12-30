@@ -8,7 +8,7 @@ import discord
 from medialab_contracts import EpisodeState, Season, ShowBrowseResponse, WatchlistKind
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part, TitleAct
-from medialab_bot.constants import CHOOSE_LABEL, IN_LIBRARY_MARKER, ONE_TAP_LABEL
+from medialab_bot.constants import ADD_LABEL, ADDING_TEXT, CHOOSE_LABEL, IN_LIBRARY_MARKER
 from medialab_bot.embeds import title_list_embed
 from medialab_bot.format import as_text
 from medialab_bot.titles import Title
@@ -28,11 +28,11 @@ def episode_state(episode: EpisodeState) -> str:
     if episode.in_library:
         return IN_LIBRARY_MARKER
     if episode.queued_job_id:
-        return "downloading"
+        return ADDING_TEXT
     if not episode.aired:
         return f"out {episode.air_date.isoformat()}" if episode.air_date else "not out yet"
     if episode.wanted:
-        return "will be downloaded automatically"
+        return "still to add"
     return "missing"
 
 
@@ -58,7 +58,7 @@ def as_ranges(numbers: Sequence[int]) -> str:
 
 class EpisodeActions(Part):
     async def load(self, title: Title) -> ShowBrowseResponse | None:
-        """With what following it did, when it is followed."""
+        """With what was added by itself, when it is on Coming Up."""
         if title.tmdb_id is None:
             return None
         show = await self._client.browse_show(title.tmdb_id)
@@ -110,7 +110,7 @@ class EpisodeActions(Part):
             options.append(
                 Option(
                     label=f"Season {season.season}",
-                    details=f"{season.episode_count} episodes, {have[season.season]} in Jellyfin",
+                    details=f"{season.episode_count} episodes, {have[season.season]} ready",
                     act=partial(self._act_on, title=part, act=act),
                     title=part,
                     number=season.season,
@@ -164,7 +164,7 @@ class EpisodeActions(Part):
             embed=title_list_embed(title.name, lines),
             buttons=[
                 ActButton(
-                    "Download season",
+                    "Add the season",
                     partial(self._download, title=title),
                     style=discord.ButtonStyle.primary,
                 )
@@ -188,7 +188,7 @@ class EpisodeActions(Part):
             return
         have = self._in_library(show)
         lines = [
-            f"Season {s.season}: {have[s.season]} of {s.episode_count} in Jellyfin"
+            f"Season {s.season}: {have[s.season]} of {s.episode_count} ready to watch"
             for s in self.seasons(show)
         ]
         coming = show.next_episode
@@ -213,7 +213,7 @@ class EpisodeActions(Part):
             return
         buttons = [
             ActButton(
-                ONE_TAP_LABEL,
+                ADD_LABEL,
                 partial(self._download, title=title),
                 style=discord.ButtonStyle.primary,
             ),

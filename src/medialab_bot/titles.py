@@ -38,7 +38,7 @@ class Title:
     rating: float | None = None
     in_library: bool = False
     marker: str | None = None
-    """How it is followed; None when it is not."""
+    """Whether it is being added or only news about it is sent; None for neither."""
     season: int | None = None
     """What the person is after; None is the whole title."""
     episode: int | None = None

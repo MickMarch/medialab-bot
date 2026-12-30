@@ -81,6 +81,7 @@ def test_the_list_of_changing_calls_is_complete(mock_client) -> None:
         "search_tmdb_show",
         "search_torrents",
         "title_detail",
+        "title_jobs",
         "turn_notices_off",
         "turn_notices_on",
         "upcoming",

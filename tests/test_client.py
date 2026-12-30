@@ -560,7 +560,8 @@ async def test_follow_puts_request_body(client):
     ) as mock_put:
         item = await client.follow(MediaType.SHOW, 7, body)
     assert mock_put.call_args.args[0].endswith("/watchlist/show/7/follow")
-    assert mock_put.call_args.kwargs["json"] == body.model_dump(mode="json")
+    # What was not chosen is left to the gateway.
+    assert mock_put.call_args.kwargs["json"] == {"start": {"mode": "new_only"}}
     assert isinstance(item, WatchlistItem)
     assert item.kind is WatchlistKind.FOLLOWING
 
@@ -577,7 +578,7 @@ async def test_follow_a_movie_uses_the_movie_route(client):
     client._http.put = AsyncMock(return_value=_mock_response(200, _WATCHLIST_ITEM))
     await client.follow(MediaType.MOVIE, 7, body)
     assert client._http.put.call_args.args[0].endswith("/watchlist/movie/7/follow")
-    assert client._http.put.call_args.kwargs["json"] == body.model_dump(mode="json")
+    assert client._http.put.call_args.kwargs["json"] == {}
 
 
 async def test_report_credential_posts_the_state_and_expects_no_content(client):

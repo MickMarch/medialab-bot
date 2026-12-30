@@ -25,7 +25,9 @@ class Intent(Enum):
     POPULAR = auto()
     WATCHLIST = auto()
     UPCOMING = auto()
+    ADD = auto()
     FOLLOW = auto()
+    KEEP_POSTED = auto()
     PAUSE = auto()
     RESUME = auto()
     CHECK = auto()
@@ -384,7 +386,11 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
     (
         Intent.UNFOLLOW,
         (
-            "stop following|tracking {title}",
+            "stop following|tracking|adding {title}",
+            "stop adding new? episodes of|for|from|to {title}",
+            "stop keeping me posted",
+            "stop keeping me posted on|about|for {title}",
+            f"remove|take|delete {{title}} from|off {_MY} coming up",
             "unfollow {title}",
             "stop auto downloading|download of|for? {title}",
             "turn off auto downloading|download of|for? {title}",
@@ -395,6 +401,11 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
     (
         Intent.WATCHLIST,
         (
+            "coming up",
+            f"show? me? {_MY} coming up list|page?",
+            "what is on|in coming up",
+            "what is being added",
+            "what are you adding",
             f"show? me? {_MY} watchlist",
             f"show? me? {_MY} {_AUTO}",
             f"what is on|in {_MY} {_LIST}",
@@ -410,6 +421,7 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
         (
             f"add {{title}} to {_MY} {_AUTO}",
             f"add {{title}} to {_MY} {_LIST}",
+            f"add|put {{title}} to|on|in {_MY} coming up",
             f"put {{title}} on|in {_MY} {_AUTO}",
             f"put {{title}} on|in {_MY} {_LIST}",
             "auto download {title}",
@@ -418,7 +430,26 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             "start following {title}",
             "follow|track {title}",
             "download {title} automatically",
+            "keep adding {title}",
+            "keep adding new? episodes of|for|from|to {title}",
+            "add new episodes of|for|from {title}",
+        ),
+    ),
+    (
+        Intent.ADD,
+        (
+            "add",
+            f"add to {_MY} library",
             "add {title}",
+            f"add|put {{title}} to|in {_MY} library|jellyfin",
+        ),
+    ),
+    (
+        Intent.KEEP_POSTED,
+        (
+            "keep me posted",
+            "keep me posted on|about|for {title}",
+            "just keep me posted on|about|for {title}",
         ),
     ),
     (
@@ -604,8 +635,8 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
 
 # Titles start with these too, so a title that is the whole message wins.
 _EVERYDAY = (
-    "add all best cancel check find follow get good grab i info is look my new pause pick play "
-    "popular put remove replace show space start tell the top track try watch what when who"
+    "add all best cancel check find follow get good grab i info is keep look my new pause pick "
+    "play popular put remove replace show space start tell the top track try watch what when who"
 )
 _EVERYDAY_WORDS = frozenset(_EVERYDAY.split())
 
@@ -1048,8 +1079,11 @@ _ABOUT_THE_LAST_TITLE = frozenset(
         Intent.MISSING,
         Intent.EPISODES,
         Intent.CHOOSE,
+        Intent.ADD,
+        Intent.KEEP_POSTED,
         Intent.DOWNLOAD,
         Intent.PAUSE,
+        Intent.UNFOLLOW,
         Intent.RESUME,
         Intent.CHECK,
         Intent.RETRY,

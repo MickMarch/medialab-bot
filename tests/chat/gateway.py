@@ -15,6 +15,7 @@ from medialab_contracts import (
     DiscoverItem,
     DiscoverResponse,
     EpisodeState,
+    FollowLevel,
     FollowStart,
     FollowStartMode,
     FollowState,
@@ -177,9 +178,17 @@ def _saved(media_type: MediaType, tmdb_id: int, request) -> WatchlistItem:
     )
 
 
-def _followed(media_type: MediaType, tmdb_id: int, _) -> WatchlistItem:
-    make = followed_show if media_type is MediaType.SHOW else followed_movie
-    return make(tmdb_id=tmdb_id)
+def _followed(media_type: MediaType, tmdb_id: int, request) -> WatchlistItem:
+    """As the gateway answers: with what was chosen, and its own default for the rest."""
+    chosen = request.model_dump(exclude_unset=True)
+    paused = chosen.pop("level", None) is FollowLevel.UPDATES
+    if media_type is MediaType.SHOW:
+        return followed_show(
+            tmdb_id=tmdb_id, follow=FollowState(followed_at=NOW, paused=paused, **chosen)
+        )
+    return followed_movie(
+        tmdb_id=tmdb_id, movie=MovieFollowState(followed_at=NOW, paused=paused, **chosen)
+    )
 
 
 def library_titles() -> list[LibraryTitle]:
