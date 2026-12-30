@@ -90,6 +90,8 @@ WITHOUT_TITLE = [
     ("clear all messages", I.CLEAR_CHAT),
     ("clear all of the private messages please", I.CLEAR_CHAT),
     ("delete all your messages", I.CLEAR_CHAT),
+    ("delete messages", I.CLEAR_CHAT),
+    ("delete your messages", I.CLEAR_CHAT),
     ("menu", I.MENU),
     ("hi", I.MENU),
     ("hello!", I.MENU),

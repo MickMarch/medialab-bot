@@ -44,7 +44,7 @@ class Conversation:
                 if self._is_meant_for_the_bot(message, bot_user):
                     await self._brush_off(message)
             elif await self._door.is_approved(message.author):
-                await self._answer(message)
+                await self._answer(message, message.channel)
             else:
                 await self._brush_off(message)
         except discord.HTTPException as error:
@@ -64,13 +64,13 @@ class Conversation:
         if line is not None:
             await message.reply(line, mention_author=False)
 
-    async def _answer(self, message: discord.Message) -> None:
+    async def _answer(self, message: discord.Message, channel: discord.DMChannel) -> None:
         text = " ".join(message.content.split())
         reply = Reply(
-            message.channel.send,
+            channel.send,
             self._memory.of(message.author.id),
             message.author.id,
-            Place(message.channel, message.id),
+            Place(channel, message.id),
         )
         if len(text) > MAX_LENGTH:
             await reply.say(TOO_LONG_MESSAGE)

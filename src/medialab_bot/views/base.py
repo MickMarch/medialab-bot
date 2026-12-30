@@ -75,7 +75,7 @@ class Option:
 class Place:
     """The private chat, and the id of the message or press that is answered."""
 
-    channel: discord.abc.Messageable
+    channel: discord.DMChannel
     asked_by: int
 
 

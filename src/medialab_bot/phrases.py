@@ -294,7 +294,10 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             "clear",
             "clear everything|all",
             "clear all? of? my|the|your|our|this? private? messages|chat|dms|conversation",
-            "delete|remove|erase all? of? my|the|your|our? private? messages|dms",
+            "delete|remove|erase private? messages|dms",
+            # "Delete the message" is a movie.
+            "delete|remove|erase my|your|our private? messages|dms",
+            "delete|remove|erase all of? my|the|your|our? private? messages|dms",
         ),
     ),
     (

@@ -4,13 +4,17 @@ import asyncio
 from unittest.mock import MagicMock
 
 import discord
+import pytest
 
 from medialab_bot.actions.chat import (
     ALREADY_CLEARING_MESSAGE,
     CLEARING_MESSAGE,
+    DONE_MESSAGE,
     NOT_READ_MESSAGE,
     NOTHING_TO_CLEAR_MESSAGE,
+    STOPPED_MESSAGE,
 )
+from tests.chat.person import Shown
 
 
 def _of_the_bot(mick) -> list[str]:
@@ -37,7 +41,7 @@ async def test_a_press_deletes_them_all_and_the_note_goes_away(mick) -> None:
     note = await mick.press("Delete 1 message")
     # The question goes too.
     assert _of_the_bot(mick) == [note.content]
-    assert "Deleted 2 messages" in note.content
+    assert note.content == DONE_MESSAGE
     assert note.gone_after
     assert _of_mick(mick) == ["storage", "clear messages"]
 
@@ -93,8 +97,61 @@ async def test_discord_stopping_it_is_said_and_stays(mick) -> None:
     await mick.write("clear chat")
     mick.chat.refuses_after = 2
     note = await mick.press("Delete 3 messages")
-    assert "stopped me after 2 messages" in note.content
+    assert note.content == STOPPED_MESSAGE
     assert note.gone_after is None
+
+
+async def _clear_with(mick, error: Exception, *, only: int | None = None):
+    """Four answers, a question and a press, with ``error`` for one message or all."""
+    for _ in range(4):
+        await mick.write("storage")
+    await mick.write("clear chat")
+    delete, bad = mick.chat.delete, mick.shown[only] if only is not None else None
+
+    async def fails(message) -> None:
+        if bad is None or message is bad:
+            raise error
+        await delete(message)
+
+    mick.chat.delete = fails
+    return await mick.press("Delete 4 messages")
+
+
+async def test_a_lost_connection_is_said(mick) -> None:
+    note = await _clear_with(mick, ConnectionError())
+    assert note.content == STOPPED_MESSAGE
+
+
+async def test_one_that_cannot_be_deleted_does_not_keep_the_older_ones(mick) -> None:
+    note = await _clear_with(mick, discord.Forbidden(MagicMock(status=403), "no"), only=2)
+    assert "except for 1 message" in note.content
+    assert mick.chat.messages.count(mick.shown[2]) == 1
+    assert len(_of_the_bot(mick)) == 2
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_a_note_that_was_deleted_meanwhile(mick, mocker, fails) -> None:
+    """After a good end nothing is missing; a stop is said again."""
+    edit = Shown.edit
+
+    async def edit_unless_note(message, **parts) -> None:
+        if message.content == CLEARING_MESSAGE:
+            raise discord.NotFound(MagicMock(status=404), "gone")
+        await edit(message, **parts)
+
+    mocker.patch.object(Shown, "edit", edit_unless_note)
+    await mick.write("storage")
+    await mick.write("clear chat")
+    if fails:
+        mick.chat.refuses_after = 0
+    last = await mick.press("Delete 1 message")
+    assert last.content == (STOPPED_MESSAGE if fails else CLEARING_MESSAGE)
+
+
+async def test_what_another_app_wrote_is_left_alone(mick) -> None:
+    await mick.write("storage")
+    mick.shown[0].author.id = 7
+    assert (await mick.write("clear chat")).content == NOTHING_TO_CLEAR_MESSAGE
 
 
 async def test_an_unreadable_chat_is_said(mick) -> None:

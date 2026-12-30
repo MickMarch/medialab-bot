@@ -11,13 +11,15 @@ from medialab_bot.memory import Memory
 from medialab_bot.tally import Tally
 from medialab_bot.views.base import FAILED_MESSAGE
 
+BOT_ID = 99
+
 
 class Shown:
     """One message of the bot, as it looks after its last edit."""
 
     def __init__(self, parts: dict[str, Any], chat: "Chat") -> None:
         self.id = chat.next_id()
-        self.author = MagicMock(bot=True)
+        self.author = MagicMock(bot=True, id=BOT_ID)
         self._chat = chat
         self.gone_after: float | None = None
         self.content = ""
@@ -163,6 +165,7 @@ class Person:
         channel = MagicMock(spec=discord.DMChannel)
         channel.send = self._send
         channel.history = self.chat.history
+        channel.me.id = BOT_ID
         return channel
 
     def _interaction(self, on: Shown) -> MagicMock:
