@@ -91,7 +91,7 @@ async def test_the_answer_arrives_when_its_note_was_deleted() -> None:
     note = MagicMock()
     note.edit = AsyncMock(side_effect=discord.NotFound(MagicMock(status=404), "gone"))
     send = AsyncMock(return_value=note)
-    reply = Reply(send, Talk(), MICK)
+    reply = Reply(send, Talk(), MICK, MagicMock())
     await reply.busy("Searching...")
     await reply.busy("Still searching...")
     await reply.say("Found it")

@@ -48,6 +48,7 @@ class Intent(Enum):
     MESSAGES = auto()
     MESSAGES_ON = auto()
     MESSAGES_OFF = auto()
+    CLEAR_CHAT = auto()
     WEBSITE = auto()
     CHANGE_WEBSITE = auto()
     MENU = auto()
@@ -286,6 +287,19 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
         ),
     ),
     (Intent.MESSAGES, ("messages", "notifications")),
+    (
+        # Not "delete the conversation" or "clear history": those are movies.
+        Intent.CLEAR_CHAT,
+        (
+            "clear",
+            "clear everything|all",
+            "clear all? of? my|the|your|our|this? private? messages|chat|dms|conversation",
+            "delete|remove|erase private? messages|dms",
+            # "Delete the message" is a movie.
+            "delete|remove|erase my|your|our private? messages|dms",
+            "delete|remove|erase all of? my|the|your|our? private? messages|dms",
+        ),
+    ),
     (
         Intent.TRANSFERS,
         (

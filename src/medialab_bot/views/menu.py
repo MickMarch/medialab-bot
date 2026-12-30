@@ -77,6 +77,7 @@ def _menu_choices(actions: "Actions") -> list[Choice]:
         ),
         ("Messages on/off", actions.status.ask_messages),
         ("Website", actions.status.website),
+        ("Clear chat", actions.chat.ask_clear),
     ]
 
 

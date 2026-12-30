@@ -64,7 +64,7 @@ the command words do not matter; a title goes to TMDB as it is written.
 | Episodes | `episodes of the bear`, `what am I missing from the bear` |
 | Jobs | `what's downloading`, `is dune done`, `what failed`, `retry dune`, `dismiss dune`, `redo dune` |
 | Library | `do I have dune`, `what movies do I have`, `delete dune`, `delete the bear season 1` |
-| The rest | `how much space is left`, `stop seeding`, `messages on`, `link`, `menu`, `help`, `cancel` |
+| The rest | `how much space is left`, `stop seeding`, `messages on`, `clear chat`, `link`, `menu`, `help`, `cancel` |
 
 - **Writing never starts, stops or deletes anything.** The bot shows what it
   understood with a button to do it. Only what is easy to undo happens at once:
@@ -95,10 +95,15 @@ message, and the bot deletes it, however old it is. Only the message goes: a dow
 that was started goes on. A reaction made while the bot is off is missed; take it off
 and add it again.
 
+`clear chat`, or **Clear chat** in the menu, deletes all of them after one button
+press. Discord lets a bot delete only its own messages in a private chat, one at a
+time, so what you wrote stays and a long history takes a while. What the bot sends
+after the press stays too.
+
 ## The menu
 
 Popular, Upcoming, Following, Library, Downloads, Jobs, Storage, Stop seeding, Delete,
-Messages on/off and Website. The menu works for good, also after a restart. Other
+Messages on/off, Website and Clear chat. The menu works for good, also after a restart. Other
 buttons stop working after an hour or a restart; write again or open the menu.
 
 **Website** (or `link`) answers with the gateway's setting `web_address`. **Change

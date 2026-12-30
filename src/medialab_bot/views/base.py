@@ -71,6 +71,14 @@ class Option:
         await (self.by_text or self.act)(reply)
 
 
+@dataclass(frozen=True)
+class Place:
+    """The private chat, and the id of the message or press that is answered."""
+
+    channel: discord.DMChannel
+    asked_by: int
+
+
 class Reply:
     """Where an answer goes. ``busy`` posts a note that the next ``say`` replaces."""
 
@@ -79,10 +87,12 @@ class Reply:
         send: Callable[..., Awaitable[Any]],
         talk: Talk,
         user_id: int,
+        place: Place,
     ) -> None:
         self._send = send
         self.talk = talk
         self.user_id = user_id
+        self.place = place
         self._otherwise: Callable[[], discord.ui.Item] | None = None
         self._note: Any = None
 
@@ -92,7 +102,8 @@ class Reply:
         if not interaction.response.is_done():
             await interaction.response.defer()
         talk = interaction.client.memory.of(interaction.user.id)
-        return cls(interaction.followup.send, talk, interaction.user.id)
+        place = Place(interaction.channel, interaction.id)
+        return cls(interaction.followup.send, talk, interaction.user.id, place)
 
     def search_instead(self, button: Callable[[], discord.ui.Item]) -> None:
         """Adds this button to the answer, whatever it turns out to be."""

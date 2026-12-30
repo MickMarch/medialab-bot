@@ -24,6 +24,7 @@ BUTTONS = [
     "Delete",
     "Messages on/off",
     "Website",
+    "Clear chat",
 ]
 
 

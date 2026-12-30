@@ -11,11 +11,17 @@ from medialab_bot.memory import Memory
 from medialab_bot.tally import Tally
 from medialab_bot.views.base import FAILED_MESSAGE
 
+BOT_ID = 99
+
 
 class Shown:
     """One message of the bot, as it looks after its last edit."""
 
-    def __init__(self, parts: dict[str, Any]) -> None:
+    def __init__(self, parts: dict[str, Any], chat: "Chat") -> None:
+        self.id = chat.next_id()
+        self.author = MagicMock(bot=True, id=BOT_ID)
+        self._chat = chat
+        self.gone_after: float | None = None
         self.content = ""
         self.embed: discord.Embed | None = None
         self.view: discord.ui.View | None = None
@@ -33,7 +39,11 @@ class Shown:
         if self.view is not None:
             assert len(self.view.to_components()) <= 5
 
-    async def edit(self, **parts: Any) -> None:
+    async def delete(self) -> None:
+        await self._chat.delete(self)
+
+    async def edit(self, *, delete_after: float | None = None, **parts: Any) -> None:
+        self.gone_after = delete_after
         self._apply(parts)
 
     @property
@@ -76,6 +86,33 @@ class Shown:
         raise AssertionError(f"no option {label!r} in {self.options}")
 
 
+class Chat:
+    """The private channel as Discord keeps it: what both wrote, oldest first."""
+
+    def __init__(self) -> None:
+        self.messages: list[Any] = []
+        self._last_id = 0
+        self.refuses_after: int | None = None
+        """How many deletions Discord allows before an error."""
+
+    def next_id(self) -> int:
+        self._last_id += 1
+        return self._last_id
+
+    async def history(self, *, limit: int | None, before: Any) -> Any:
+        assert limit is None
+        for message in reversed([m for m in self.messages if m.id < before.id]):
+            yield message
+
+    async def delete(self, message: Any) -> None:
+        assert message.author.bot, "Discord refuses that"
+        if self.refuses_after == 0:
+            raise discord.HTTPException(MagicMock(status=503), "away")
+        if self.refuses_after is not None:
+            self.refuses_after -= 1
+        self.messages.remove(message)
+
+
 class Person:
     def __init__(
         self,
@@ -88,6 +125,7 @@ class Person:
         tally: Tally | None = None,
     ) -> None:
         self.shown: list[Shown] = []
+        self.chat = Chat()
         self.user_id = user_id
         self.memory = memory or Memory()
         self.tally = tally or Tally()
@@ -99,8 +137,9 @@ class Person:
         self.reply = AsyncMock()
 
     async def _send(self, content: str = "", **parts: Any) -> Shown:
-        message = Shown({"content": content, **parts})
+        message = Shown({"content": content, **parts}, self.chat)
         self.shown.append(message)
+        self.chat.messages.append(message)
         return message
 
     @property
@@ -114,16 +153,26 @@ class Person:
         message.author.id = self.user_id
         message.content = text
         message.guild = None
-        message.channel = MagicMock(spec=discord.DMChannel)
-        message.channel.send = self._send
+        message.id = self.chat.next_id()
+        self.chat.messages.append(message)
+        message.channel = self._channel()
         message.reply = self.reply
         await self._conversation.handle(message, None)
         assert not self.shown or FAILED_MESSAGE not in self.last.text, "see the log"
         return self.last
 
+    def _channel(self) -> MagicMock:
+        channel = MagicMock(spec=discord.DMChannel)
+        channel.send = self._send
+        channel.history = self.chat.history
+        channel.me.id = BOT_ID
+        return channel
+
     def _interaction(self, on: Shown) -> MagicMock:
         answered: list[str] = []
         interaction = MagicMock()
+        interaction.id = self.chat.next_id()
+        interaction.channel = self._channel()
         interaction.user.id = self.user_id
         interaction.client.memory = self.memory
         interaction.response.is_done = lambda: bool(answered)

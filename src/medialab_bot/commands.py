@@ -24,7 +24,7 @@ HELP_TEXT = """**Just write it.** For example:
 **Episodes** `episodes of the bear`, `what am I missing from the bear`
 **Jobs** `what's downloading`, `is dune done`, `what failed`, `retry dune`, `redo dune`
 **Library** `do I have dune`, `what movies do I have`, `delete dune`
-**Other** `how much space is left`, `stop seeding`, `messages on`, `link`, `menu`
+**Other** `how much space is left`, `stop seeding`, `messages on`, `clear chat`, `link`, `menu`
 
 After a list, `the second one` works, and after a title, `download it` or `season 2`.
 For a title that sounds like a command, use quotes: `"get out"`.
@@ -88,6 +88,7 @@ class Commands:
             Intent.MESSAGES: plain(a.status.ask_messages),
             Intent.MESSAGES_ON: lambda reply, _: a.status.messages(reply, on=True),
             Intent.MESSAGES_OFF: lambda reply, _: a.status.messages(reply, on=False),
+            Intent.CLEAR_CHAT: plain(a.chat.ask_clear),
             Intent.WEBSITE: plain(a.status.website),
             Intent.CHANGE_WEBSITE: lambda reply, r: a.status.ask_new_address(reply, r.address),
             Intent.MENU: lambda reply, _: reply.say(MENU_TEXT, view=MenuView(a)),

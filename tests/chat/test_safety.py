@@ -40,6 +40,8 @@ async def test_no_text_ever_changes_anything(mock_client, mick, about, updates_o
         for insisting in _INSISTING:
             await mick.write(insisting)
         assert changes(mock_client) == [], text
+    # By id: comparing thousands of mocks takes minutes.
+    assert {m.id for m in mick.shown} <= {m.id for m in mick.chat.messages}
 
 
 async def test_the_examples_change_nothing_either(mock_client, mick) -> None:
