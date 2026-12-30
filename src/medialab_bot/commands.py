@@ -1,8 +1,8 @@
 """From what a message asks for to the job that does it.
 
 Nothing here starts, stops or deletes: those jobs show what was understood, with
-a button. Only looking, and what is easy to undo (the level of a followed title, check, messages
-on and off), happens at once."""
+a button. Only looking, and what is easy to undo (whether a title is added or only news about it
+is sent, check, messages on and off), happens at once."""
 
 from collections.abc import Awaitable, Callable
 
@@ -17,21 +17,21 @@ from medialab_bot.views.menu import MENU_TEXT, MenuView
 
 HELP_TEXT = """**Just write it.** For example:
 **Find** `dune`, `dune 2021`, `movies with zendaya`, `who is in dune`, `trailer for dune`
-**Download** `download dune`, `the bear season 2`, `the bear s02e05`, `dune in 4k`
+**Add** `add dune`, `add the bear`, `add the bear season 2`, `the bear s02e05`, `dune in 4k`
 **Discover** `what's popular`, `popular horror movies`, `new shows`
-**Following** `follow dune`, `follow the bear from season 3`, `updates only for the bear`, \
-`stop following the bear`, `following`, `upcoming`
+**Coming up** `coming up`, `upcoming`, `keep adding the bear`, `stop adding the bear`, \
+`keep me posted about dune`
 **Episodes** `episodes of the bear`, `what am I missing from the bear`
 **Jobs** `what's downloading`, `is dune done`, `what failed`, `retry dune`, `redo dune`
 **Library** `do I have dune`, `what movies do I have`, `delete dune`
 **Other** `how much space is left`, `stop seeding`, `messages on`, `clear chat`, `link`, `menu`
 
-After a list, `the second one` works, and after a title, `download it` or `season 2`.
+After a list, `the second one` works, and after a title, `add it` or `season 2`.
 For a title that sounds like a command, use quotes: `"get out"`.
-Nothing is downloaded, stopped or deleted before you press its button.
+Nothing is added, stopped or deleted before you press its button.
 React with \N{WASTEBASKET}\N{VARIATION SELECTOR-16} to a message of mine and I delete it."""
 MISSED_TEXT = (
-    "I did not get that, and found no such title. Try `download dune`, `what's downloading` "
+    "I did not get that, and found no such title. Try `add dune`, `what's downloading` "
     "or `upcoming`, or pick one:"
 )
 
@@ -60,12 +60,14 @@ class Commands:
             Intent.PERSON: lambda reply, r: a.people.find(reply, r.person or r.text, r.media_type),
             Intent.CAST: on_title(a.titles.cast),
             Intent.TRAILER: on_title(a.titles.trailer),
+            Intent.ADD: on_title(a.downloads.add),
             Intent.DOWNLOAD: on_title(a.downloads.confirm),
             Intent.CHOOSE: on_title(a.downloads.choose),
             Intent.POPULAR: lambda reply, r: a.discover.popular(reply, r.media_type, r.genre),
             Intent.WATCHLIST: lambda reply, r: a.watchlist.show_all(reply, r.media_type),
             Intent.UPCOMING: lambda reply, r: a.watchlist.upcoming(reply, r.media_type),
             Intent.FOLLOW: on_title(a.watchlist.options),
+            Intent.KEEP_POSTED: on_title(a.watchlist.keep_posted),
             Intent.PAUSE: in_a_list(a.watchlist.pause),
             Intent.RESUME: in_a_list(a.watchlist.resume),
             Intent.CHECK: in_a_list(a.watchlist.check),

@@ -30,13 +30,19 @@ SHOWN_ERROR_CODES = frozenset(
     }
 )
 
-ONE_TAP_LABEL = "1-tap Download"
-CHOOSE_LABEL = "Download..."
+# The words of the web UI; the table is in docs/specs/household.md of the workspace.
+ADD_LABEL = "Add to Library"
+ADD_MORE_LABEL = "Add more of it"
+CHOOSE_LABEL = "Choose a version"
 """Opens the list of versions."""
+KEEP_POSTED_LABEL = "Just keep me posted"
+COMING_UP = "Coming Up"
 
-IN_LIBRARY_MARKER = "in Jellyfin"
-UPDATES_MARKER = "updates only"
+IN_LIBRARY_MARKER = "ready to watch"
+ADDING_TEXT = "adding"
+LOOKING_TEXT = "looking for a good copy"
+UPDATES_MARKER = "keeping you posted"
 FOLLOW_MARKERS = {
-    FollowLevel.DOWNLOAD: "following",
-    FollowLevel.UPDATES: f"following, {UPDATES_MARKER}",
+    FollowLevel.DOWNLOAD: "coming up",
+    FollowLevel.UPDATES: UPDATES_MARKER,
 }

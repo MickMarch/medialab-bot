@@ -55,9 +55,11 @@ class _WatchlistMixin(_BaseClient):
     async def follow(
         self, media_type: MediaType, tmdb_id: int, request: FollowRequest | MovieFollowRequest
     ) -> WatchlistItem | None:
-        """The title must already be on the watchlist; the gateway answers 404 otherwise."""
+        """The title must already be on the watchlist; the gateway answers 404 otherwise.
+        What was not chosen is left out, so the gateway takes it from the settings."""
         data = await self._put(
-            f"{_path(media_type, tmdb_id)}/follow", json=request.model_dump(mode="json")
+            f"{_path(media_type, tmdb_id)}/follow",
+            json=request.model_dump(mode="json", exclude_unset=True),
         )
         return self._parse(WatchlistItem, data)
 

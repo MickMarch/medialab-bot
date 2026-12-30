@@ -16,6 +16,7 @@ from medialab_contracts import (
 )
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
+from medialab_bot.constants import COMING_UP
 from medialab_bot.embeds import title_embed, title_list_embed
 from medialab_bot.format import as_text, format_size, shorten
 from medialab_bot.phrases import Wanted
@@ -33,9 +34,9 @@ _MAX_LISTED_FILES = 15
 # So that the whole plan fits in one message.
 _MAX_FILE_NAME_LENGTH = 90
 _HEADINGS = {
-    None: "In Jellyfin",
-    MediaType.MOVIE: "Movies in Jellyfin",
-    MediaType.SHOW: "Shows in Jellyfin",
+    None: "In the library",
+    MediaType.MOVIE: "Movies in the library",
+    MediaType.SHOW: "Shows in the library",
 }
 
 
@@ -80,7 +81,7 @@ def plan_text(plan: LibraryDeletionPlan) -> str:
     if count > _MAX_LISTED_FILES:
         lines.append(f"- and {count - _MAX_LISTED_FILES} more")
     if plan.following:
-        lines.append("It is followed. What you delete is not downloaded again.")
+        lines.append("What you delete is not added again by itself.")
     return "\n".join(lines)
 
 
@@ -136,7 +137,7 @@ class LibraryActions(Part):
             )
         )
         embed = title_embed(title.name, None, overview=_details(item))
-        embed.set_footer(text="In Jellyfin")
+        embed.set_footer(text="Ready to watch")
         await reply.say(embed=embed, view=ActView(*buttons))
 
     async def _title_card(self, reply: Reply, *, title: Title) -> None:
@@ -340,7 +341,9 @@ class LibraryActions(Part):
         if plan.following and plan.season is None and plan.path is None:
             buttons.append(
                 ActButton(
-                    "Delete and stop following",
+                    "Delete, and stop adding new episodes"
+                    if plan.media_type is MediaType.SHOW
+                    else f"Delete, and remove from {COMING_UP}",
                     partial(self._delete, plan=plan, stop_following=True),
                     once=True,
                     style=discord.ButtonStyle.danger,

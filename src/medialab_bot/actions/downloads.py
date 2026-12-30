@@ -1,4 +1,4 @@
-"""1-tap Download picks the best version by itself; Download... shows the list. Both end
+"""Add to Library picks the best version by itself; Choose a version shows the list. Both end
 at the gateway, which may ask about a copy that is in the library already."""
 
 from collections.abc import Awaitable, Callable, Sequence
@@ -18,34 +18,34 @@ from medialab_contracts import (
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
 from medialab_bot.constants import (
+    ADD_LABEL,
     CHOOSE_LABEL,
     COPY_IN_LIBRARY_CODE,
-    ONE_TAP_LABEL,
     SHOWN_ERROR_CODES,
 )
 from medialab_bot.format import as_text, format_size
+from medialab_bot.releases import movie_buttons
 from medialab_bot.schemas.downloads import DownloadResponse
 from medialab_bot.schemas.errors import GatewayError
 from medialab_bot.schemas.torrents import TorrentResult
 from medialab_bot.titles import Title
 from medialab_bot.views.base import ActButton, ActView, Option, Reply
 
-DOWNLOAD_FAILED_MESSAGE = "The download did not start. Please try again."
+DOWNLOAD_FAILED_MESSAGE = "That did not work, nothing was added. Please try again."
 VPN_NOT_BOUND_MESSAGE = (
-    "Download refused: the VPN is not bound, so torrent-downloader will not start "
+    "Nothing was added: the VPN is not bound, so medialab will not download "
     "anything until it is. Check the VPN and try again."
 )
-NOTHING_GOOD_TEXT = "**{name}**: no release was good enough to pick by itself."
+NOTHING_GOOD_TEXT = "**{name}**: there is no good copy right now."
 NOT_OUT_YET_TEXT = (
     "**{name}** is not out at home yet. Anything found now is a cinema recording or a fake."
 )
-_FOLLOW_IT_TEXT = " Follow it, and it is downloaded once it is out."
+_FOLLOW_IT_TEXT = " Add it, and it arrives once it is out."
 KEEP_BOTH_LABEL = "Keep both"
 REPLACE_LABEL = "Replace"
-DOWNLOAD_LABEL = "Download"
-FOLLOW_UNTIL_FOUND_LABEL = "Follow, and download it when one appears"
+ADD_WHEN_FOUND_LABEL = "Add it when a good copy appears"
 NEW_EPISODES_LABEL = "New episodes from now on"
-_NO_TORRENTS_TEXT = "No torrents found for **{name}**."
+_NO_VERSIONS_TEXT = "No versions found of **{name}**."
 _OTHER_TITLES_NOTE = "\nNone of them is certain to be this title, so read the names."
 _NO_SUCH_RESOLUTION_NOTE = "\nNothing in {resolution}, so these are the others."
 _LINK_PREFIXES = ("magnet:", "http")
@@ -92,8 +92,21 @@ class DownloadActions(Part):
         reply.talk.title = title
         await self.start(reply, title=title)
 
+    async def add(self, reply: Reply, title: Title) -> None:
+        """ "Add dune": shows what would be added. One season or episode, or a movie
+        that is out, is fetched now; anything else has options."""
+        has_options = title.start is not None or title.resolution is not None
+        if title.is_show:
+            is_now = title.season is not None and not has_options
+        else:
+            is_now = not has_options and not title.is_downloaded_automatically
+            if is_now and not title.in_library and title.tmdb_id is not None:
+                release = await self._client.movie_release(title.tmdb_id)
+                is_now = movie_buttons(release, title.year).one_tap
+        await (self.confirm if is_now else self._actions.watchlist.add)(reply, title)
+
     async def confirm(self, reply: Reply, title: Title) -> None:
-        """What Download would do, with the button that does it."""
+        """What would be added, with the button that does it."""
         if title.tmdb_id is None:
             await reply.say(DOWNLOAD_FAILED_MESSAGE)
             return
@@ -105,7 +118,7 @@ class DownloadActions(Part):
             return
         buttons = [
             ActButton(
-                ONE_TAP_LABEL,
+                ADD_LABEL,
                 partial(self.start, title=title),
                 once=True,
                 style=discord.ButtonStyle.primary,
@@ -115,12 +128,12 @@ class DownloadActions(Part):
         if title.is_show and title.episode is None:
             buttons.append(ActButton("One episode", partial(self._one_episode, title=title)))
         await reply.say(
-            f"Download **{as_text(title.name)}**, the best version there is?",
+            f"Add **{as_text(title.name)}** to the library, the best version there is?",
             view=ActView(*buttons),
         )
 
     def _new_episodes(self, title: Title) -> list[Option]:
-        """Follow, offered where the season is chosen. It shows the options, so
+        """Offered where the season is chosen. It shows the options, so
         writing its number starts nothing."""
         if title.is_followed:
             return []
@@ -138,16 +151,19 @@ class DownloadActions(Part):
         return not is_covered and title.tmdb_id is not None
 
     def _nothing_found_view(self, title: Title, *buttons: ActButton) -> ActView:
-        """With Follow for a movie that can be waited for."""
+        """With adding it later, for a movie that can be waited for."""
         if not self._can_wait_for(title):
             return ActView(*buttons)
-        follow = ActButton(
-            FOLLOW_UNTIL_FOUND_LABEL,
-            partial(self._actions.watchlist.follow_now, title=title),
+        later = ActButton(
+            ADD_WHEN_FOUND_LABEL,
+            partial(self._add_later, title=title),
             once=True,
             style=discord.ButtonStyle.success,
         )
-        return ActView(follow, *buttons)
+        return ActView(later, *buttons)
+
+    async def _add_later(self, reply: Reply, *, title: Title) -> None:
+        await self._actions.watchlist.add_now(reply, title)
 
     async def _one_episode(self, reply: Reply, *, title: Title) -> None:
         await self._actions.episodes.pick_episode(reply, title, self.confirm)
@@ -180,7 +196,7 @@ class DownloadActions(Part):
         elif not isinstance(result, BestDownloadResult):
             await reply.say(await self._why_not(result))
         elif result.job_id is not None:
-            await self._say_started(reply, result.release_name or title.name)
+            await self._say_started(reply, title)
         elif result.offer is not None:
             await self._offer_lower(reply, title, result.resolution, result.offer, existing)
         else:
@@ -210,11 +226,10 @@ class DownloadActions(Part):
         )
         await reply.say(
             f"No {looked_for} found. The best is **{offer.resolution}**: "
-            f"{as_text(offer.release_name)}, {format_size(offer.size_bytes)}, "
-            f"{offer.seeders} seeders.{replaces}",
+            f"{as_text(offer.release_name)}, {format_size(offer.size_bytes)}.{replaces}",
             view=ActView(
                 ActButton(
-                    f"Download {offer.resolution}",
+                    f"Add {offer.resolution}",
                     partial(self.submit, release=release, existing=existing),
                     once=True,
                     style=discord.ButtonStyle.primary,
@@ -305,11 +320,11 @@ class DownloadActions(Part):
         ]
         if not options:
             await reply.say(
-                _NO_TORRENTS_TEXT.format(name=as_text(title.name)),
+                _NO_VERSIONS_TEXT.format(name=as_text(title.name)),
                 view=self._nothing_found_view(title) if redo_job_id is None else None,
             )
             return
-        await reply.offer(f"{text}{note}", options, placeholder="Choose a version to download...")
+        await reply.offer(f"{text}{note}", options, placeholder="Choose a version to add...")
 
     def _best_seeded(self, results: Sequence[TorrentResult]) -> list[TorrentResult]:
         ranked = sorted(results, key=lambda result: result.seeders, reverse=True)
@@ -330,8 +345,8 @@ class DownloadActions(Part):
         )
 
     async def _confirm_release(self, reply: Reply, *, release: Release, details: str) -> None:
-        text = f"Download **{as_text(release.name)}**?\n{details}"
-        label, style = DOWNLOAD_LABEL, discord.ButtonStyle.primary
+        text = f"Add **{as_text(release.name)}**?\n{details}"
+        label, style = ADD_LABEL, discord.ButtonStyle.primary
         if release.redo_job_id is not None:
             text += f"\n**It replaces the download of {as_text(release.title.name)}.**"
             label, style = REPLACE_LABEL, discord.ButtonStyle.danger
@@ -375,11 +390,11 @@ class DownloadActions(Part):
         elif not isinstance(response, DownloadResponse):
             await reply.say(await self._why_not(response))
         else:
-            await self._say_started(reply, release.name)
+            await self._say_started(reply, title)
 
-    async def _say_started(self, reply: Reply, release_name: str) -> None:
+    async def _say_started(self, reply: Reply, title: Title) -> None:
         await reply.say(
-            f"Download started: **{as_text(release_name)}**",
+            f"Adding **{as_text(title.name)}** to the library.",
             view=ActView(ActButton("Progress", self._actions.status.transfers)),
         )
 

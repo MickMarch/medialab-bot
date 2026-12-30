@@ -91,7 +91,7 @@ async def test_a_year_that_does_not_fit_is_asked_about(tmdb, mick) -> None:
 async def test_such_a_name_is_found_in_the_library(mock_client, mick, name) -> None:
     movie = library_titles()[0].model_copy(update={"title": name, "year": 2000})
     mock_client.list_library.return_value.titles = [movie]
-    assert "In Jellyfin" in (await mick.write(f"do i have {name.lower()}")).text
+    assert "Ready to watch" in (await mick.write(f"do i have {name.lower()}")).text
     assert "cannot be undone" in (await mick.write(f"delete {name.lower()}")).text
 
 
@@ -135,7 +135,7 @@ async def test_a_job_of_another_season_is_not_meant(mock_client, mick) -> None:
 @pytest.mark.parametrize(
     ("text", "button", "call"),
     [
-        ("pause the beer", "Updates only", "pause_follow"),
+        ("pause the beer", "Just keep me posted", "pause_follow"),
         ("check the beer", "Check now", "check_follow"),
     ],
 )
@@ -158,7 +158,7 @@ async def test_a_number_means_the_season_or_episode(mock_client, mick) -> None:
 async def test_the_resolution_may_come_last(mock_client, mick) -> None:
     mock_client.list_watchlist.return_value = WatchlistResponse(items=[])
     await mick.write("follow the bear from season 3 in 4k")
-    await mick.press("Follow")
+    await mick.press("Add to Library")
     request = mock_client.follow.await_args.args[2]
     assert (request.start.mode, request.start.season) == (FollowStartMode.FROM, 3)
     assert request.resolution == "4K"
@@ -192,11 +192,11 @@ async def test_an_episode_without_a_season_is_kept(mock_client, mick) -> None:
     "text", ["stop auto download of the bear", "turn off auto download for the bear"]
 )
 async def test_stop_auto_download_of(mick, text) -> None:
-    assert "Stop following **The Bear (2022)**?" in (await mick.write(text)).text
+    assert "Stop adding new episodes of **The Bear (2022)**?" in (await mick.write(text)).text
 
 
 async def test_pause_auto_download_of(mick) -> None:
-    assert "updates only" in (await mick.write("pause auto download of the bear")).text
+    assert "eeping you posted" in (await mick.write("pause auto download of the bear")).text
 
 
 async def test_a_new_list_ends_the_talk_about_the_last_title(mick) -> None:
@@ -226,8 +226,8 @@ async def test_options_of_a_listed_title_do_not_overwrite_it(mock_client, mick) 
     await mick.write("my watchlist")
     await mick.write("1")
     form = await mick.press("Options")
-    assert form.options == ["Download automatically", "Updates only"]
-    assert "updates only" in (await mick.press("Save")).text
+    assert form.options == ["Add to Library", "Just keep me posted"]
+    assert "eeping you posted" in (await mick.press("Save")).text
     assert mock_client.follow.await_args.args[2].level is FollowLevel.UPDATES
     mock_client.add_to_watchlist.assert_not_awaited()
 
@@ -252,7 +252,7 @@ async def test_a_long_plan_is_whole(mock_client, mick) -> None:
 
     mock_client.library_deletion_plan.side_effect = long
     shown = await mick.write("delete dune 2021")
-    assert "and 15 more" in shown.text and "It is followed" in shown.text
+    assert "and 15 more" in shown.text and "not added again" in shown.text
 
 
 async def test_the_log_holds_nothing_that_was_searched(caplog) -> None:

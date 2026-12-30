@@ -1,12 +1,11 @@
-"""The options of Follow: whether to download too, what to wait for, where to
-start, and in which resolution. Nothing is saved before its button is pressed."""
+"""The options of a title: whether to add it or only send news, what to wait for,
+which seasons, and in which resolution. Nothing is saved before its button is pressed."""
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 import discord
 from medialab_contracts import (
-    DEFAULT_FOLLOW_RESOLUTION,
     PICK_RESOLUTIONS,
     FollowLevel,
     FollowRequest,
@@ -18,15 +17,14 @@ from medialab_contracts import (
     WatchlistItem,
 )
 
-from medialab_bot.constants import DISCORD_SELECT_MAX_OPTIONS
+from medialab_bot.constants import ADD_LABEL, DISCORD_SELECT_MAX_OPTIONS, KEEP_POSTED_LABEL
 from medialab_bot.titles import Title, level_of
 from medialab_bot.views.base import ActButton, PrivateView, Reply
 
-START_LABEL = "Follow"
 SAVE_LABEL = "Save"
 LEVEL_LABELS = {
-    FollowLevel.DOWNLOAD: ("Download automatically", "As soon as it is out"),
-    FollowLevel.UPDATES: ("Updates only", "A message about release dates, no download"),
+    FollowLevel.DOWNLOAD: (ADD_LABEL, "As soon as there is a good copy"),
+    FollowLevel.UPDATES: (KEEP_POSTED_LABEL, "News about its dates, nothing is added"),
 }
 QUALITY_LABELS = {
     MovieQuality.HOME: ("Home release", "Waits for the digital or disc version"),
@@ -35,12 +33,14 @@ QUALITY_LABELS = {
         "Takes a cinema recording first and replaces it later",
     ),
 }
-NEW_ONLY_LABEL = "New episodes only, from today"
-# The gateway keeps the day it started when this was chosen before.
-STILL_NEW_ONLY_LABEL = "New episodes only"
-BEGINNING_LABEL = "From the beginning"
-_NEW_ONLY, _BEGINNING = "new", "beginning"
-_FIXED_STARTS = 2
+NEW_ONLY_LABEL = "Only new episodes"
+WHOLE_SHOW_LABEL = "The whole show"
+SOME_SEASONS_LABEL = "Some seasons"
+KEEP_ADDING_LABEL = "Keep adding new episodes"
+FROM_SETTINGS_LABEL = "Resolution from the settings"
+_NEW_ONLY, _BEGINNING, _SEASONS = "new", "beginning", "seasons"
+_FIXED_STARTS = 3
+_FROM_SETTINGS = "settings"
 
 type Request = FollowRequest | MovieFollowRequest
 type Save = Callable[[Reply, Request], Awaitable[None]]
@@ -53,11 +53,14 @@ class FollowOptions:
     title: Title
     seasons: Sequence[Season] = ()
     current: WatchlistItem | None = None
-    """Set when the title is followed already."""
+    """Set when the title is on Coming Up already."""
     level: FollowLevel = FollowLevel.DOWNLOAD
     quality: MovieQuality = MovieQuality.HOME
     start: FollowStart = field(default_factory=lambda: FollowStart(mode=FollowStartMode.NEW_ONLY))
-    resolution: str = DEFAULT_FOLLOW_RESOLUTION
+    keep_adding: bool = True
+    """Whether episodes that air from now on are added too."""
+    resolution: str | None = None
+    """None leaves it to the settings."""
 
     @classmethod
     def for_title(
@@ -72,10 +75,13 @@ class FollowOptions:
             )
         elif current is not None and current.follow is not None:
             options = replace(
-                options, start=current.follow.start, resolution=current.follow.resolution
+                options,
+                start=current.follow.start,
+                keep_adding=current.follow.new_episodes,
+                resolution=current.follow.resolution,
             )
         if title.start is not None or title.resolution is not None:
-            # "Follow the bear from season 3" is about downloading.
+            # "Add the bear from season 3" is about more than news.
             options = replace(options, level=FollowLevel.DOWNLOAD)
         return replace(
             options,
@@ -83,22 +89,27 @@ class FollowOptions:
             resolution=title.resolution or options.resolution,
         )
 
+    @property
+    def is_new_only(self) -> bool:
+        return self.start.mode is FollowStartMode.NEW_ONLY
+
     def request(self) -> Request:
+        chosen = {} if self.resolution is None else {"resolution": self.resolution}
         if not self.title.is_show:
-            return MovieFollowRequest(
-                level=self.level, quality=self.quality, resolution=self.resolution
-            )
+            return MovieFollowRequest(level=self.level, quality=self.quality, **chosen)
         kept = self.current.follow if self.current is not None else None
-        if kept is None:
-            return FollowRequest(level=self.level, start=self.start, resolution=self.resolution)
-        # What only the web UI can choose stays as it was chosen there.
+        if kept is not None:
+            # What only the web UI can choose stays as it was chosen there.
+            chosen |= {
+                "numbering": kept.numbering,
+                "episode_group_id": kept.episode_group_id,
+                "prefer_multi_audio": kept.prefer_multi_audio,
+            }
         return FollowRequest(
             level=self.level,
             start=self.start,
-            resolution=self.resolution,
-            numbering=kept.numbering,
-            episode_group_id=kept.episode_group_id,
-            prefer_multi_audio=kept.prefer_multi_audio,
+            new_episodes=self.keep_adding or self.is_new_only,
+            **chosen,
         )
 
 
@@ -122,6 +133,46 @@ class _Field(discord.ui.Select):
         await interaction.response.edit_message(view=self._with_answer(self.values[0]))
 
 
+class _SeasonsField(discord.ui.Select):
+    """Several seasons at once."""
+
+    def __init__(
+        self,
+        numbers: Sequence[int],
+        chosen: Sequence[int],
+        with_answer: Callable[[list[int]], "FollowForm"],
+    ) -> None:
+        super().__init__(
+            max_values=len(numbers),
+            options=[
+                discord.SelectOption(label=f"Season {n}", value=str(n), default=n in chosen)
+                for n in numbers
+            ],
+        )
+        # Chosen in the web UI, where a longer list fits.
+        self._not_shown = [season for season in chosen if season not in numbers]
+        self._with_answer = with_answer
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if self.view is not None:
+            self.view.stop()
+        seasons = [*self._not_shown, *map(int, self.values)]
+        await interaction.response.edit_message(view=self._with_answer(seasons))
+
+
+class _KeepAdding(discord.ui.Button):
+    """A switch: a press turns it and re-renders the form."""
+
+    def __init__(self, is_on: bool, turned: Callable[[], "FollowForm"]) -> None:
+        super().__init__(label=f"{KEEP_ADDING_LABEL}: {'on' if is_on else 'off'}")
+        self._turned = turned
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        if self.view is not None:
+            self.view.stop()
+        await interaction.response.edit_message(view=self._turned())
+
+
 class FollowForm(PrivateView):
     def __init__(self, options: FollowOptions, save: Save) -> None:
         super().__init__()
@@ -132,18 +183,24 @@ class FollowForm(PrivateView):
             self._add_download_fields()
         self.add_item(
             ActButton(
-                START_LABEL if options.current is None else SAVE_LABEL,
+                LEVEL_LABELS[options.level][0] if options.current is None else SAVE_LABEL,
                 lambda reply: save(reply, options.request()),
                 once=True,
                 style=discord.ButtonStyle.success,
             )
         )
+        is_adding_a_show = options.title.is_show and options.level is FollowLevel.DOWNLOAD
+        if is_adding_a_show and not options.is_new_only:
+            is_on = options.keep_adding
+            self.add_item(_KeepAdding(is_on, lambda: self._with(keep_adding=not is_on)))
 
     def _add_download_fields(self) -> None:
         if self.options.title.is_show:
             self.add_item(self._start_field())
             if self.options.start.mode is FollowStartMode.FROM:
                 self.add_item(self._episode_field(self.options.start))
+            elif self.options.start.mode is FollowStartMode.SEASONS:
+                self.add_item(self._seasons_field(self.options.start))
         else:
             self.add_item(self._quality_field())
         self.add_item(self._resolution_field())
@@ -173,48 +230,64 @@ class FollowForm(PrivateView):
 
     def _resolution_field(self) -> _Field:
         return _Field(
-            [discord.SelectOption(label=name, value=name) for name in PICK_RESOLUTIONS],
-            self.options.resolution,
-            lambda value: self._with(resolution=value),
+            [
+                discord.SelectOption(label=FROM_SETTINGS_LABEL, value=_FROM_SETTINGS),
+                *(discord.SelectOption(label=name, value=name) for name in PICK_RESOLUTIONS),
+            ],
+            self.options.resolution or _FROM_SETTINGS,
+            lambda value: self._with(resolution=None if value == _FROM_SETTINGS else value),
         )
+
+    @property
+    def _season_numbers(self) -> list[int]:
+        return sorted(season.season for season in self.options.seasons)
 
     def _start_field(self) -> _Field:
         start = self.options.start
-        numbers = [season.season for season in self.options.seasons]
+        numbers = self._season_numbers
         if start.season is not None and start.season not in numbers:
-            numbers.append(start.season)
+            numbers = sorted([*numbers, start.season])
         # The latest seasons are the likely ones when not all fit.
-        numbers = sorted(numbers)[-(DISCORD_SELECT_MAX_OPTIONS - _FIXED_STARTS) :]
+        numbers = numbers[-(DISCORD_SELECT_MAX_OPTIONS - _FIXED_STARTS) :]
         if start.season is not None and start.season not in numbers:
             numbers[0] = start.season
-        chosen = {FollowStartMode.NEW_ONLY: _NEW_ONLY, FollowStartMode.BEGINNING: _BEGINNING}.get(
-            start.mode, str(start.season)
-        )
-        return _Field(
-            [
-                discord.SelectOption(label=self._new_only_label(), value=_NEW_ONLY),
-                discord.SelectOption(label=BEGINNING_LABEL, value=_BEGINNING),
-                *(
-                    discord.SelectOption(label=f"From season {number}", value=str(number))
-                    for number in numbers
-                ),
-            ],
-            chosen,
-            lambda value: self._with(start=self._start(value)),
-        )
+        chosen = {
+            FollowStartMode.NEW_ONLY: _NEW_ONLY,
+            FollowStartMode.BEGINNING: _BEGINNING,
+            FollowStartMode.SEASONS: _SEASONS,
+        }.get(start.mode, str(start.season))
+        options = [
+            discord.SelectOption(label=WHOLE_SHOW_LABEL, value=_BEGINNING),
+            discord.SelectOption(label=NEW_ONLY_LABEL, value=_NEW_ONLY),
+        ]
+        if self._season_numbers or start.seasons:
+            options.insert(1, discord.SelectOption(label=SOME_SEASONS_LABEL, value=_SEASONS))
+        options += [
+            discord.SelectOption(label=f"From season {number}", value=str(number))
+            for number in numbers
+        ]
+        return _Field(options, chosen, lambda value: self._with(start=self._start(value)))
 
-    def _new_only_label(self) -> str:
-        follow = self.options.current.follow if self.options.current is not None else None
-        since_then = follow is not None and follow.start.mode is FollowStartMode.NEW_ONLY
-        return STILL_NEW_ONLY_LABEL if since_then else NEW_ONLY_LABEL
-
-    @staticmethod
-    def _start(value: str) -> FollowStart:
+    def _start(self, value: str) -> FollowStart:
         if value == _NEW_ONLY:
             return FollowStart(mode=FollowStartMode.NEW_ONLY)
         if value == _BEGINNING:
             return FollowStart(mode=FollowStartMode.BEGINNING)
+        if value == _SEASONS:
+            # One has to be chosen; the latest is the likely one.
+            seasons = self.options.start.seasons or self._season_numbers[-1:]
+            return FollowStart(mode=FollowStartMode.SEASONS, seasons=seasons)
         return FollowStart(mode=FollowStartMode.FROM, season=int(value), episode=1)
+
+    def _seasons_field(self, start: FollowStart) -> _SeasonsField:
+        numbers = self._season_numbers or start.seasons
+        return _SeasonsField(
+            numbers[-DISCORD_SELECT_MAX_OPTIONS:],
+            start.seasons,
+            lambda seasons: self._with(
+                start=FollowStart(mode=FollowStartMode.SEASONS, seasons=seasons)
+            ),
+        )
 
     def _episode_field(self, start: FollowStart) -> _Field:
         chosen = start.episode or 1

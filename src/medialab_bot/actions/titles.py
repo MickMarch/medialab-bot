@@ -8,7 +8,7 @@ import discord
 from medialab_contracts import Video
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part, TitleAct
-from medialab_bot.constants import CHOOSE_LABEL, ONE_TAP_LABEL
+from medialab_bot.constants import ADD_LABEL, ADD_MORE_LABEL, CHOOSE_LABEL, KEEP_POSTED_LABEL
 from medialab_bot.embeds import follow_marker, title_embed
 from medialab_bot.format import as_text
 from medialab_bot.matching import among, find_titles, the_one
@@ -23,12 +23,11 @@ from medialab_bot.releases import (
 from medialab_bot.titles import Title
 from medialab_bot.views.base import ActButton, ActView, Option, Reply
 
-NO_TITLE_YET_MESSAGE = "Which title? Write its name too, for example `download dune`."
+NO_TITLE_YET_MESSAGE = "Which title? Write its name too, for example `add dune`."
 NO_SEASONS_IN_A_MOVIE_TEXT = "**{name}** is a movie, so it has no seasons. Write the show's name."
 NOTHING_FOUND_TEXT = "Nothing found for **{name}**. Try another spelling."
 WHICH_ONE_TEXT = "Which one?"
 LOOK_IT_UP_LABEL = "Search for it"
-ANOTHER_VERSION_LABEL = "Another version..."
 CHOOSE_TITLE_PLACEHOLDER = "Choose a title..."
 _YOUTUBE_URL = "https://www.youtube.com/watch?v={key}"
 _NO_TRAILER_TEXT = "TMDB has no trailer for **{name}**."
@@ -229,25 +228,35 @@ class TitleActions(Part):
             return ActButton(label, partial(self._on_title, title=title, act=act), style=style)
 
         fitting = await self._fitting(title)
+        is_whole_show = title.is_show and title.season is None
         buttons: list[discord.ui.Item] = []
-        if fitting.one_tap:
+        if self._can_add(title):
+            if is_whole_show:
+                add = actions.watchlist.add
+            else:
+                add = actions.downloads.one_tap if fitting.one_tap else actions.watchlist.add_now
             buttons.append(
                 ActButton(
-                    ONE_TAP_LABEL,
-                    partial(self._on_title, title=title, act=actions.downloads.one_tap),
+                    ADD_MORE_LABEL if is_whole_show and title.in_library else ADD_LABEL,
+                    partial(self._on_title, title=title, act=add),
                     # A second press of an old card would download it twice.
-                    once=not title.is_show or title.season is not None,
+                    once=not is_whole_show,
                     style=discord.ButtonStyle.primary,
                 )
             )
         if fitting.choose:
-            is_owned_movie = title.in_library and not title.is_show
-            label = ANOTHER_VERSION_LABEL if is_owned_movie else CHOOSE_LABEL
-            buttons.append(button(label, actions.downloads.choose))
-        if fitting.follow or title.is_followed:
-            label = "Following" if title.is_followed else "Follow"
+            buttons.append(button(CHOOSE_LABEL, actions.downloads.choose))
+        if title.is_followed:
             buttons.append(
-                button(label, actions.watchlist.options, style=discord.ButtonStyle.success)
+                button("Options", actions.watchlist.options, style=discord.ButtonStyle.success)
+            )
+        elif fitting.follow and not title.in_library:
+            buttons.append(
+                ActButton(
+                    KEEP_POSTED_LABEL,
+                    partial(self._on_title, title=title, act=actions.watchlist.post_now),
+                    once=True,
+                )
             )
         if fitting.showtimes:
             buttons.append(discord.ui.Button(label=SHOWTIMES_LABEL, url=showtimes_url(title.title)))
@@ -262,6 +271,14 @@ class TitleActions(Part):
         )
         embed.set_footer(text=title.details)
         await reply.say(embed=embed, view=ActView(*buttons))
+
+    @staticmethod
+    def _can_add(title: Title) -> bool:
+        """One season or episode always; the whole title when it is not added yet."""
+        if title.is_show and title.season is not None:
+            return True
+        is_owned_movie = title.in_library and not title.is_show
+        return not is_owned_movie and not title.is_downloaded_automatically
 
     async def _fitting(self, title: Title) -> MovieButtons:
         """A movie in the library is not offered as a new one."""

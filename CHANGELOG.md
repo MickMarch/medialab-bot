@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `add dune`, `add the bear` and `add the bear season 2`: a movie that is out or one season is fetched after the button; a movie that is not out, or a show, shows its options first (MickMarch/medialab#260).
+- A show can be added as a whole, some seasons of it, or only its new episodes, with a switch for whether to keep adding new ones (MickMarch/medialab#260).
+- `keep me posted about dune`, `keep adding the bear`, `stop adding the bear` and `coming up` (MickMarch/medialab#260).
+
+### Changed
+
+- The words of the web UI: Add to Library, Choose a version, Coming Up, Just keep me posted, ready to watch. Everything that could be written before still works (MickMarch/medialab#260).
+- The menu says Coming Up and Release dates; menus sent earlier keep working.
+- The resolution of what is added comes from the settings unless one is chosen.
+
 ## [2.28.0] - 2026-12-30
 
 ### Added
