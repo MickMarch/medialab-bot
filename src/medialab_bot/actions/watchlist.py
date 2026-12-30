@@ -59,6 +59,13 @@ _UPCOMING_HEADING = "Release dates"
 _POSTED_TEXT = "Keeping you posted about **{name}**. Nothing is added."
 _ADDED_TEXT = "**{name}** is on its way: {how}. It is added as soon as there is a good copy."
 _ADDED_AGAIN_TEXT = "**{name}** is added as soon as there is a good copy."
+_CHANGED_SINCE_TEXT = (
+    "**{name}** was changed since this message, so nothing was saved. Its options now:"
+)
+_GONE_SINCE_TEXT = (
+    "**{name}** left Coming Up since this message, so nothing was saved. To add it again, write "
+    "`add` and its name."
+)
 _POST_QUESTION = "Keep you posted about **{name}**, without adding it?"
 _STAGES = {
     MovieStage.WAITING: "coming, no date yet",
@@ -127,6 +134,24 @@ def _movie_text(movie: MovieFollowState) -> str:
     if movie.stage is MovieStage.WAITING:
         return f"coming {day_text(home)}"
     return f"{stage}, {day_text(home)}" if movie.stage is MovieStage.HAS_CAM else stage
+
+
+_NOT_CHOSEN = {"followed_at", "last_checked_at", "last_submitted"}
+
+
+def _capitalized(text: str) -> str:
+    """The first letter only: a month keeps its own."""
+    return text[:1].upper() + text[1:]
+
+
+def _chosen(item: WatchlistItem | None) -> object:
+    """What was chosen for a title that is on the list; None for another one."""
+    if item is None or item.kind is not WatchlistKind.FOLLOWING:
+        return None
+    if item.follow is not None:
+        return item.follow.model_dump(exclude=_NOT_CHOSEN)
+    movie = item.movie
+    return (movie.quality, movie.resolution, movie.paused) if movie is not None else None
 
 
 def item_details(item: WatchlistItem) -> str:
@@ -247,8 +272,20 @@ class WatchlistActions(Part):
         elif title.start is not None or title.resolution is not None:
             # "Add the bear from season 3" of a show that is on the list already.
             await self._form(reply, title=title, current=item)
+        elif usual is not None and item.follow is not None and is_updates_only(item):
+            await self._ask_what(reply, item=item)
         else:
             await self._show(reply, item=item)
+
+    async def _ask_what(self, reply: Reply, *, item: WatchlistItem) -> None:
+        """What to add of a show with news only: what was chosen before, or the
+        whole show when that was only news about new episodes."""
+        title = from_watchlist(item)
+        if item.follow is not None:
+            is_news = item.follow.start.mode is FollowStartMode.NEW_ONLY
+            start = FollowStart(mode=FollowStartMode.BEGINNING) if is_news else item.follow.start
+            title = replace(title, start=start)
+        await self._form(reply, title=title, current=item)
 
     async def _show(self, reply: Reply, *, item: WatchlistItem) -> None:
         title = from_watchlist(item)
@@ -259,7 +296,7 @@ class WatchlistActions(Part):
         if item.movie is not None:
             label, _ = QUALITY_LABELS[item.movie.quality]
             if not updates_only:
-                lines.append(_movie_text(item.movie).capitalize())
+                lines.append(_capitalized(_movie_text(item.movie)))
                 lines.append(f"Quality: {label.lower()}, {item.movie.resolution}")
             if not updates_only and item.movie.stage is MovieStage.STOPPED:
                 buttons.append(
@@ -277,7 +314,12 @@ class WatchlistActions(Part):
                 f"Last added: {item.follow.last_submitted or 'nothing yet'}",
             ]
         if updates_only:
-            buttons.append(ActButton(ADD_LABEL, partial(self.resume_item, item=item), once=True))
+            if item.follow is not None:
+                buttons.append(ActButton(ADD_LABEL, partial(self._ask_what, item=item)))
+            else:
+                buttons.append(
+                    ActButton(ADD_LABEL, partial(self.resume_item, item=item), once=True)
+                )
         else:
             buttons.append(
                 ActButton(KEEP_POSTED_LABEL, partial(self.pause_item, item=item), once=True)
@@ -366,14 +408,20 @@ class WatchlistActions(Part):
         await reply.say(
             f"{ADD_LABEL}: **{as_text(title.name_without_scope)}**{note}",
             view=FollowForm(
-                FollowOptions.for_title(title, seasons, current), partial(self._save, title)
+                FollowOptions.for_title(title, seasons, current),
+                partial(self._save, title, current),
             ),
         )
 
     async def _save(
-        self, title: Title, reply: Reply, request: FollowRequest | MovieFollowRequest
+        self,
+        title: Title,
+        current: WatchlistItem | None,
+        reply: Reply,
+        request: FollowRequest | MovieFollowRequest,
     ) -> None:
-        """Only a button leads here."""
+        """Only a button leads here. ``current`` is what the list held when the
+        form was drawn; a form that is older than a change saves nothing."""
         if title.tmdb_id is None:
             await reply.say(NOT_CHANGED_MESSAGE)
             return
@@ -382,6 +430,9 @@ class WatchlistActions(Part):
             await reply.say(NOT_CHANGED_MESSAGE)
             return
         added = next((i for i in listed.items if from_watchlist(i).is_same_as(title)), None)
+        if _chosen(added) != _chosen(current):
+            await self._say_changed_since(reply, title, added)
+            return
         if added is None:
             # The gateway starts only a title that is on the list.
             added = await self._client.add_to_watchlist(
@@ -408,6 +459,16 @@ class WatchlistActions(Part):
             how = f"{quality.lower()}, {started.movie.resolution}"
         await reply.say(_ADDED_TEXT.format(name=name, how=how))
 
+    async def _say_changed_since(
+        self, reply: Reply, title: Title, item: WatchlistItem | None
+    ) -> None:
+        name = as_text(title.name_without_scope)
+        if item is None or item.kind is not WatchlistKind.FOLLOWING:
+            await reply.say(_GONE_SINCE_TEXT.format(name=name))
+            return
+        button = ActButton("Show it", partial(self._show, item=item))
+        await reply.say(_CHANGED_SINCE_TEXT.format(name=name), view=ActView(button))
+
     async def add_now(self, reply: Reply, title: Title) -> None:
         """Only a button leads here: a movie to wait for, with the usual options."""
         await self._start_as_usual(reply, title, FollowLevel.DOWNLOAD)
@@ -423,7 +484,7 @@ class WatchlistActions(Part):
             return
         item = next((i for i in response.items if from_watchlist(i).is_same_as(title)), None)
         if item is None or item.kind is not WatchlistKind.FOLLOWING:
-            await self._save(title, reply, FollowOptions(title=title, level=level).request())
+            await self._save(title, item, reply, FollowOptions(title=title, level=level).request())
         elif level_of(item) is level:
             await self._show(reply, item=item)
         else:
@@ -508,7 +569,8 @@ class WatchlistActions(Part):
             once=True,
             style=discord.ButtonStyle.primary,
         )
-        await reply.say(f"Add **{_name(item)}** to the library?", view=ActView(button))
+        what = f" ({start_text(item.follow.start)})" if item.follow is not None else ""
+        await reply.say(f"Add **{_name(item)}** to the library{what}?", view=ActView(button))
 
     async def check(self, reply: Reply, wanted: Wanted) -> None:
         await self._at_once(reply, wanted, "Check now", self.check_item)

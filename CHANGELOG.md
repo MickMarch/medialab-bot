@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The words of the web UI: Add to Library, Choose a version, Coming Up, Just keep me posted, ready to watch. Everything that could be written before still works (MickMarch/medialab#260).
 - The menu says Coming Up and Release dates; menus sent earlier keep working.
 - The resolution of what is added comes from the settings unless one is chosen.
+- What is being downloaded already is not offered or added again, except as another season or episode (MickMarch/medialab#260).
+- Options in an older message save nothing when the title was changed or removed since (MickMarch/medialab#260).
+- `add the bear season 2 in 4k` lists the versions of that season in 4K.
 
 ## [2.28.0] - 2026-12-30
 

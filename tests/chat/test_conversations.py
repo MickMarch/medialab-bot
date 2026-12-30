@@ -546,7 +546,7 @@ async def test_downloading_again_takes_a_button(mock_client, mick) -> None:
     item.follow.paused = True
     mock_client.list_watchlist.return_value = WatchlistResponse(items=[item])
     asked = await mick.write("resume the bear")
-    assert "Add **The Bear (2022)** to the library?" in asked.text
+    assert "Add **The Bear (2022)** to the library (only new episodes)?" in asked.text
     assert changes(mock_client) == []
     assert "as soon as there is a good copy" in (await mick.press("Add to Library")).text
     mock_client.resume_follow.assert_awaited_once_with(MediaType.SHOW, BEAR)
@@ -587,8 +587,75 @@ async def test_a_title_with_updates_only(mock_client, mick) -> None:
     assert "eeping you posted" in listed.text
     card = await mick.write("1")
     assert card.buttons == ["Add to Library", "Options", "Stop keeping me posted", "Title"]
+    # It asks what to add: so far only news about new episodes was wanted.
     await mick.press("Add to Library")
-    mock_client.resume_follow.assert_awaited_once_with(MediaType.SHOW, BEAR)
+    await mick.press("Save")
+    request = mock_client.follow.await_args.args[2]
+    assert (request.start.mode, request.level) == (
+        FollowStartMode.BEGINNING,
+        FollowLevel.DOWNLOAD,
+    )
+
+
+async def test_adding_a_show_with_news_only_asks_what(mock_client, mick) -> None:
+    item = followed_show()
+    item.follow.paused = True
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[item])
+    form = await mick.write("add the bear")
+    assert "Some seasons" in form.options
+    item.follow.start = FollowStart(mode=FollowStartMode.SEASONS, seasons=[1])
+    await mick.write("add the bear")
+    await mick.press("Save")
+    assert mock_client.follow.await_args.args[2].start.seasons == [1], "what was chosen stays"
+
+
+async def test_a_season_in_a_resolution_shows_its_versions(mock_client, mick) -> None:
+    _nothing_listed(mock_client)
+    await mick.write("add the bear season 2 in 4k")
+    assert mock_client.search_torrents.await_count and changes(mock_client) == []
+
+
+async def test_what_is_being_added_is_not_added_again(mock_client, mick) -> None:
+    asked = await mick.write("add get out")
+    running = JobsResponse(status="success", jobs=[job(tmdb_id=GET_OUT, status="DOWNLOADING")])
+    mock_client.title_jobs.return_value = running
+    assert "being added already" in (await mick.press("Add to Library")).text
+    assert "being added already" in (await mick.write("add get out")).text
+    card = await mick.write("get out")
+    assert "Add to Library" not in card.buttons and "Adding" in card.text
+    assert changes(mock_client) == [] and asked is not card
+
+
+async def test_another_season_can_be_added_meanwhile(mock_client, mick) -> None:
+    running = job(media_type=MediaType.SHOW, tmdb_id=BEAR, season=1, status="DOWNLOADING")
+    mock_client.title_jobs.return_value = JobsResponse(status="success", jobs=[running])
+    assert "being added already" in (await mick.write("add the bear season 1")).text
+    await mick.write("add the bear season 2")
+    await mick.press("Add to Library")
+    assert changes(mock_client) == ["download_best"]
+
+
+async def test_an_old_form_overwrites_nothing(mock_client, mick) -> None:
+    _nothing_listed(mock_client)
+    await mick.write("add the bear")
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[followed_show()])
+    answer = await mick.press("Add to Library")
+    assert "was changed since" in answer.text and changes(mock_client) == []
+
+
+async def test_an_old_form_brings_nothing_back(mock_client, mick) -> None:
+    await mick.write("add the bear")
+    await mick.press("Options")
+    _nothing_listed(mock_client)
+    answer = await mick.press("Save")
+    assert "left Coming Up" in answer.text and changes(mock_client) == []
+
+
+async def test_a_month_keeps_its_capital(mock_client, mick) -> None:
+    movie = followed_movie()
+    movie.movie.availability.home_date = date(2027, 3, 14)
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[movie])
+    assert "Coming 14 March" in (await mick.write("add dune: part two to coming up")).text
 
 
 async def test_from_a_season_means_downloading(mock_client, mick) -> None:

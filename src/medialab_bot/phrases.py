@@ -388,6 +388,7 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
         (
             "stop following|tracking|adding {title}",
             "stop adding new? episodes of|for|from|to {title}",
+            "stop keeping me posted",
             "stop keeping me posted on|about|for {title}",
             f"remove|take|delete {{title}} from|off {_MY} coming up",
             "unfollow {title}",
@@ -420,6 +421,7 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
         (
             f"add {{title}} to {_MY} {_AUTO}",
             f"add {{title}} to {_MY} {_LIST}",
+            f"add|put {{title}} to|on|in {_MY} coming up",
             f"put {{title}} on|in {_MY} {_AUTO}",
             f"put {{title}} on|in {_MY} {_LIST}",
             "auto download {title}",
@@ -1081,6 +1083,7 @@ _ABOUT_THE_LAST_TITLE = frozenset(
         Intent.KEEP_POSTED,
         Intent.DOWNLOAD,
         Intent.PAUSE,
+        Intent.UNFOLLOW,
         Intent.RESUME,
         Intent.CHECK,
         Intent.RETRY,

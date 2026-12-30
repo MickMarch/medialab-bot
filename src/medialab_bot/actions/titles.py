@@ -8,7 +8,13 @@ import discord
 from medialab_contracts import Video
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part, TitleAct
-from medialab_bot.constants import ADD_LABEL, ADD_MORE_LABEL, CHOOSE_LABEL, KEEP_POSTED_LABEL
+from medialab_bot.constants import (
+    ADD_LABEL,
+    ADD_MORE_LABEL,
+    ADDING_TEXT,
+    CHOOSE_LABEL,
+    KEEP_POSTED_LABEL,
+)
 from medialab_bot.embeds import follow_marker, title_embed
 from medialab_bot.format import as_text
 from medialab_bot.matching import among, find_titles, the_one
@@ -228,9 +234,10 @@ class TitleActions(Part):
             return ActButton(label, partial(self._on_title, title=title, act=act), style=style)
 
         fitting = await self._fitting(title)
+        is_being_added = await actions.downloads.is_being_added(title)
         is_whole_show = title.is_show and title.season is None
         buttons: list[discord.ui.Item] = []
-        if self._can_add(title):
+        if self._can_add(title) and not is_being_added:
             if is_whole_show:
                 add = actions.watchlist.add
             else:
@@ -263,10 +270,11 @@ class TitleActions(Part):
         buttons += [button("Cast", self.cast), button("Trailer", self.trailer)]
         if title.is_show:
             buttons.append(button("Episodes", actions.episodes.overview))
+        state = ADDING_TEXT.capitalize() if is_being_added else ""
         embed = title_embed(
             title.name,
             None,
-            overview="\n\n".join(filter(None, (fitting.dates, title.overview))),
+            overview="\n\n".join(filter(None, (state, fitting.dates, title.overview))),
             poster_path=title.poster_path,
         )
         embed.set_footer(text=title.details)

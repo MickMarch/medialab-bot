@@ -21,6 +21,7 @@ from medialab_bot.constants import (
     ADD_LABEL,
     CHOOSE_LABEL,
     COPY_IN_LIBRARY_CODE,
+    RUNNING_JOB_STATUSES,
     SHOWN_ERROR_CODES,
 )
 from medialab_bot.format import as_text, format_size
@@ -36,6 +37,7 @@ VPN_NOT_BOUND_MESSAGE = (
     "Nothing was added: the VPN is not bound, so medialab will not download "
     "anything until it is. Check the VPN and try again."
 )
+BEING_ADDED_TEXT = "**{name}** is being added already."
 NOTHING_GOOD_TEXT = "**{name}**: there is no good copy right now."
 NOT_OUT_YET_TEXT = (
     "**{name}** is not out at home yet. Anything found now is a cinema recording or a fake."
@@ -95,6 +97,10 @@ class DownloadActions(Part):
     async def add(self, reply: Reply, title: Title) -> None:
         """ "Add dune": shows what would be added. One season or episode, or a movie
         that is out, is fetched now; anything else has options."""
+        if title.season is not None and title.resolution is not None:
+            # "Season 2 in 4k": the versions there are of it.
+            await self.choose(reply, title)
+            return
         has_options = title.start is not None or title.resolution is not None
         if title.is_show:
             is_now = title.season is not None and not has_options
@@ -104,6 +110,24 @@ class DownloadActions(Part):
                 release = await self._client.movie_release(title.tmdb_id)
                 is_now = movie_buttons(release, title.year).one_tap
         await (self.confirm if is_now else self._actions.watchlist.add)(reply, title)
+
+    async def is_being_added(self, title: Title) -> bool:
+        """Whether a download that runs already brings all of this."""
+        if title.tmdb_id is None:
+            return False
+        response = await self._client.title_jobs(title.media_type, title.tmdb_id)
+        return response is not None and any(
+            job.status in RUNNING_JOB_STATUSES
+            and job.season in (None, title.season)
+            and job.episode in (None, title.episode)
+            for job in response.jobs
+        )
+
+    async def _say_being_added(self, reply: Reply, title: Title) -> bool:
+        is_running = await self.is_being_added(title)
+        if is_running:
+            await reply.say(BEING_ADDED_TEXT.format(name=as_text(title.name)))
+        return is_running
 
     async def confirm(self, reply: Reply, title: Title) -> None:
         """What would be added, with the button that does it."""
@@ -115,6 +139,8 @@ class DownloadActions(Part):
             await self._actions.episodes.pick_season(
                 reply, title, self.confirm, last=self._new_episodes(title)
             )
+            return
+        if await self._say_being_added(reply, title):
             return
         buttons = [
             ActButton(
@@ -174,6 +200,9 @@ class DownloadActions(Part):
         """Only a button leads here."""
         if title.tmdb_id is None:
             await reply.say(DOWNLOAD_FAILED_MESSAGE)
+            return
+        # The message with the button may be old.
+        if existing is ExistingCopy.ASK and await self._say_being_added(reply, title):
             return
         await reply.busy(f"Looking for the best version of **{as_text(title.name)}**...")
         result = await self._client.download_best(

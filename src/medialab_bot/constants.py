@@ -39,6 +39,10 @@ KEEP_POSTED_LABEL = "Just keep me posted"
 COMING_UP = "Coming Up"
 
 IN_LIBRARY_MARKER = "ready to watch"
+# Jobs that still bring something. A failed one is no reason not to try again.
+RUNNING_JOB_STATUSES = frozenset(
+    {"DOWNLOAD_SUBMITTED", "DOWNLOADING", "STOP_SEEDING", "RESOLVE_META", "RENAME", "SCAN"}
+)
 ADDING_TEXT = "adding"
 LOOKING_TEXT = "looking for a good copy"
 UPDATES_MARKER = "keeping you posted"

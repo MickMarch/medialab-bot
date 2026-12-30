@@ -90,7 +90,7 @@ src/medialab_bot/
 │                  `Actions` holds them all
 ├── cogs/          notifications (the loop that delivers waiting messages and refreshes the list)
 ├── views/         base (PrivateView, Reply, Option, ActButton, PickView), menu,
-│                  follow (the Follow form), form (one line to fill in, in a window)
+│                  follow (the form of adding a title), form (one line to fill in, in a window)
 └── embeds.py      embed builders
 
 tests/
