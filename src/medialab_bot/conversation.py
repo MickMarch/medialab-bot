@@ -12,7 +12,7 @@ from medialab_bot.matching import titled_exactly
 from medialab_bot.memory import Memory
 from medialab_bot.phrases import Intent, Request, as_title, understand
 from medialab_bot.tally import Tally
-from medialab_bot.views.base import FAILED_MESSAGE, ActButton, Reply
+from medialab_bot.views.base import FAILED_MESSAGE, ActButton, Place, Reply
 from medialab_bot.views.menu import MENU_TEXT, MenuView
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,12 @@ class Conversation:
 
     async def _answer(self, message: discord.Message) -> None:
         text = " ".join(message.content.split())
-        reply = Reply(message.channel.send, self._memory.of(message.author.id), message.author.id)
+        reply = Reply(
+            message.channel.send,
+            self._memory.of(message.author.id),
+            message.author.id,
+            Place(message.channel, message.id),
+        )
         if len(text) > MAX_LENGTH:
             await reply.say(TOO_LONG_MESSAGE)
             return

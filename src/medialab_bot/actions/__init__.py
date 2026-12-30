@@ -2,6 +2,7 @@
 
 Every job answers through a ``Reply``, so it does not matter how it was asked."""
 
+from medialab_bot.actions.chat import ChatActions
 from medialab_bot.actions.discover import DiscoverActions
 from medialab_bot.actions.downloads import DownloadActions
 from medialab_bot.actions.episodes import EpisodeActions
@@ -28,3 +29,4 @@ class Actions:
         self.jobs = JobActions(self)
         self.library = LibraryActions(self)
         self.status = StatusActions(self)
+        self.chat = ChatActions(self)
