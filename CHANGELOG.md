@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.28.0] - 2026-12-30
+
 ### Added
 
 - `clear chat`, also in the menu, deletes all messages of the bot in the private chat after one button press. Discord does not let it delete what the other person wrote (MickMarch/medialab#254).
