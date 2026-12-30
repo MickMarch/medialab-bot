@@ -612,7 +612,11 @@ async def test_adding_a_show_with_news_only_asks_what(mock_client, mick) -> None
 async def test_a_season_in_a_resolution_shows_its_versions(mock_client, mick) -> None:
     _nothing_listed(mock_client)
     await mick.write("add the bear season 2 in 4k")
-    assert mock_client.search_torrents.await_count and changes(mock_client) == []
+    searches = mock_client.search_torrents.await_count
+    assert searches and changes(mock_client) == []
+    form = await mick.write("add it from season 1 in 4k")
+    assert mock_client.search_torrents.await_count == searches
+    assert "Keep adding new episodes: on" in form.buttons
 
 
 async def test_what_is_being_added_is_not_added_again(mock_client, mick) -> None:

@@ -97,7 +97,7 @@ class DownloadActions(Part):
     async def add(self, reply: Reply, title: Title) -> None:
         """ "Add dune": shows what would be added. One season or episode, or a movie
         that is out, is fetched now; anything else has options."""
-        if title.season is not None and title.resolution is not None:
+        if title.season is not None and title.resolution is not None and title.start is None:
             # "Season 2 in 4k": the versions there are of it.
             await self.choose(reply, title)
             return
