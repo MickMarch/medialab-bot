@@ -1,11 +1,14 @@
 from medialab_contracts import API_PREFIX, SettingView, SuiteSettingsResponse
 
+from medialab_bot.client._asking import for_the_bot
 from medialab_bot.client._base import _BaseClient
 
 
 class _SettingsMixin(_BaseClient):
     async def get_settings(self) -> SuiteSettingsResponse | None:
-        data = await self._get(f"{API_PREFIX}/settings")
+        # For the address of the web page, which everyone may have.
+        with for_the_bot():
+            data = await self._get(f"{API_PREFIX}/settings")
         return self._parse(SuiteSettingsResponse, data)
 
     async def set_setting(self, service: str, key: str, value: str) -> SettingView | None:

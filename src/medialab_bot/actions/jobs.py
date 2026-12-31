@@ -6,6 +6,7 @@ from functools import partial
 import discord
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
+from medialab_bot.client import RefusedError
 from medialab_bot.embeds import jobs_embed
 from medialab_bot.format import as_text, shorten
 from medialab_bot.phrases import Wanted
@@ -130,7 +131,12 @@ class JobActions(Part):
 
     async def about(self, reply: Reply, wanted: Wanted) -> None:
         """How the downloads of one title stand."""
-        jobs = await self._jobs(reply)
+        try:
+            jobs = await self._jobs(reply)
+        except RefusedError:
+            # The list is for admins; the card of a title says how it stands too.
+            await self._actions.titles.find(reply, wanted, self._actions.titles.card)
+            return
         if jobs is None:
             return
         found, name = self._actions.titles.meant(reply, wanted, jobs, from_job)

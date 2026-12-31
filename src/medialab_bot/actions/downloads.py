@@ -43,6 +43,10 @@ NOT_OUT_YET_TEXT = (
     "**{name}** is not out at home yet. Anything found now is a cinema recording or a fake."
 )
 _FOLLOW_IT_TEXT = " Add it, and it arrives once it is out."
+WAITS_FOR_ADMIN_MESSAGE = (
+    "**{name}** is more than can be added without asking. It is on the list of an admin now, "
+    "and comes by itself once they agree."
+)
 KEEP_BOTH_LABEL = "Keep both"
 REPLACE_LABEL = "Replace"
 ADD_WHEN_FOUND_LABEL = "Add it when a good copy appears"
@@ -224,6 +228,8 @@ class DownloadActions(Part):
             )
         elif not isinstance(result, BestDownloadResult):
             await reply.say(await self._why_not(result))
+        elif result.waits_for_admin:
+            await reply.say(WAITS_FOR_ADMIN_MESSAGE.format(name=as_text(title.name)))
         elif result.job_id is not None:
             await self._say_started(reply, title)
         elif result.offer is not None:

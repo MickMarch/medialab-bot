@@ -43,6 +43,12 @@ one"), an `Option` with `by_text` asks first. `tests/chat/test_safety.py` writes
 every phrase and fails when one reaches a changing gateway call; a new gateway call
 has to be added to one of its two lists.
 
+**Who is asking:** making a `Reply` sets the person for every gateway call of that
+task (`client/_asking.py`), so an action never passes it on. What the bot needs
+itself, such as the web address, runs inside `for_the_bot`. A refusal of the person
+is raised as `RefusedError` and told by `Conversation` or the view; an action
+catches it only when it has something better to show.
+
 **Memory:** `Memory` keeps the last list and title of each person for 30 minutes.
 It is the only state between messages, and losing it must cost nothing.
 
@@ -78,7 +84,7 @@ src/medialab_bot/
 ├── startup.py     bounded retry with backoff around the Discord login
 ├── delivery.py    sends one private message and classifies the result: sent, refused, try again
 ├── media.py       TMDB media type -> contracts MediaType
-├── client/        OrchestratorClient as mixins: _base (verbs and parsing; `*_or_error` returns
+├── client/        OrchestratorClient as mixins: _asking (who a call is for), _base (verbs and parsing; `*_or_error` returns
 │                  the gateway's refusal), _tmdb, _titles (detail, videos, people), _discover,
 │                  _torrents (search, download, best, redo), _watchlist (follow, episodes,
 │                  seasons), _library, _jobs, _status, _settings, _people, _notices

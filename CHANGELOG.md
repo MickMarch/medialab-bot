@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Every call says who wrote or pressed, so the gateway can tell admins and general users apart; what is not allowed is answered in plain words (MickMarch/medialab#262).
+- A title that is over the limit of a general user says that an admin has to agree first (MickMarch/medialab#262).
+
+### Changed
+
+- Until a Discord person is connected to someone in the web UI, they may do what a general user may (MickMarch/medialab#262).
+
 ## [2.29.0] - 2026-12-30
 
 ### Added

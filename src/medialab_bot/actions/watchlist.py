@@ -30,6 +30,7 @@ from medialab_bot.constants import (
     KEEP_POSTED_LABEL,
     LOOKING_TEXT,
     UPDATES_MARKER,
+    WAITS_FOR_ADMIN_TEXT,
 )
 from medialab_bot.embeds import title_embed, title_list_embed
 from medialab_bot.format import as_text
@@ -163,6 +164,8 @@ def item_details(item: WatchlistItem) -> str:
         parts.append(_movie_text(item.movie))
     if item.follow is not None and item.follow.last_submitted:
         parts.append(f"last added {item.follow.last_submitted}")
+    if item.waits_for_admin:
+        parts.append(WAITS_FOR_ADMIN_TEXT)
     if item.in_library:
         parts.append(IN_LIBRARY_MARKER)
     return " - ".join(parts)
@@ -440,10 +443,12 @@ class WatchlistActions(Part):
             )
         started = None
         if added is not None:
-            started = await self._client.follow(title.media_type, title.tmdb_id, request)
-            # The message may be old: a title that was started since stays.
-            if started is None and added.kind is WatchlistKind.SAVED:
-                await self._client.remove_from_watchlist(title.media_type, title.tmdb_id)
+            try:
+                started = await self._client.follow(title.media_type, title.tmdb_id, request)
+            finally:
+                # The message may be old: a title that was started since stays.
+                if started is None and added.kind is WatchlistKind.SAVED:
+                    await self._client.remove_from_watchlist(title.media_type, title.tmdb_id)
         if started is None:
             await reply.say(NOT_CHANGED_MESSAGE)
             return
