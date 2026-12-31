@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A download that nobody shares has "Keep waiting" among its buttons under `attention` (MickMarch/medialab#280).
+
 ## [2.34.0] - 2026-12-31
 
 ### Added
