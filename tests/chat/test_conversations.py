@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 from medialab_contracts import (
+    AttentionItem,
+    AttentionKind,
     BestDownloadResult,
     DownloadOffer,
     EndedTitle,
@@ -36,6 +38,7 @@ from medialab_contracts import (
     WatchlistResponse,
 )
 
+from medialab_bot.actions.attention import _title as attention_title
 from medialab_bot.actions.downloads import (
     DOWNLOAD_FAILED_MESSAGE,
     VPN_NOT_BOUND_MESSAGE,
@@ -866,6 +869,34 @@ async def test_a_job_knows_how_its_title_is_followed(mock_client) -> None:
     bare = Title(media_type=MediaType.MOVIE, tmdb_id=DUNE, title="Dune")
     known = await TitleActions._described(SimpleNamespace(_client=mock_client), bare)
     assert (known.in_library, known.marker) == (True, follow_marker(FollowLevel.UPDATES))
+
+
+@pytest.mark.parametrize(
+    ("kind", "country", "is_asked"),
+    [(MediaType.SHOW, None, True), (MediaType.SHOW, "UK", False), (MediaType.MOVIE, None, False)],
+)
+async def test_the_card_of_a_show_says_when_its_name_is_shared(
+    mock_client, kind, country, is_asked
+) -> None:
+    mock_client.title_detail.return_value = TitleDetail(
+        media_type=kind, tmdb_id=1, title="The Office", year="2001", country="UK"
+    )
+    listed = Title(media_type=kind, tmdb_id=1, title="The Office", overview="x", country=country)
+    known = await TitleActions._described(SimpleNamespace(_client=mock_client), listed)
+    assert known.country == ("UK" if is_asked else country)
+    assert mock_client.title_detail.await_count == is_asked
+
+
+def test_what_needs_attention_keeps_its_country() -> None:
+    item = AttentionItem(
+        kind=AttentionKind.STUCK_DOWNLOAD,
+        media_type=MediaType.SHOW,
+        tmdb_id=1,
+        title="The Office",
+        year="2001",
+        country="UK",
+    )
+    assert attention_title(item).name == "The Office (UK, 2001)"
 
 
 @pytest.mark.parametrize("title", ["\u6c99\u4e18" * 150, "Dune " * 100])

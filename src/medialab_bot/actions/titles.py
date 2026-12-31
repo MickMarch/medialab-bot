@@ -297,17 +297,21 @@ class TitleActions(Part):
         return movie_buttons(await self._client.movie_release(title.tmdb_id), title.year)
 
     async def _described(self, title: Title) -> Title:
-        """Jobs and the library know a title by little more than its name."""
-        if title.overview or title.poster_path or title.tmdb_id is None:
+        """Jobs and the library know a title by little more than its name, and a
+        list only knows that a name is shared when the other show is in it."""
+        is_known = bool(title.overview or title.poster_path)
+        if title.tmdb_id is None or (is_known and (title.country or not title.is_show)):
             return title
         detail = await self._client.title_detail(title.media_type, title.tmdb_id)
         if detail is None:
             return title
+        if is_known:
+            return replace(title, country=detail.country)
         return replace(
             title,
             title=detail.title,
             year=detail.year,
-            country=detail.country,
+            country=detail.country or title.country,
             overview=detail.overview,
             poster_path=detail.poster_path,
             rating=detail.vote_average,

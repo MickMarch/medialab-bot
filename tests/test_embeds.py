@@ -199,4 +199,4 @@ def test_every_source_of_a_title_keeps_its_country():
     titles = (from_search(found), from_listing(listed), from_followed(followed))
     assert {title.name for title in titles} == {"The Office (UK, 2001)"}
     [_, line] = upcoming_lines([], [], [followed], [])[:2]
-    assert "(UK show)" in line
+    assert "The Office (UK, 2001)" in line and "(show)" in line
