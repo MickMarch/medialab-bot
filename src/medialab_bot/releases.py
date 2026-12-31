@@ -17,6 +17,7 @@ from medialab_contracts import (
     UpcomingRelease,
 )
 
+from medialab_bot.embeds import display_title
 from medialab_bot.format import as_text
 
 SHOWTIMES_LABEL = "Showtimes"
@@ -95,7 +96,8 @@ def showtimes_url(title: str) -> str:
 
 def _line(title: FollowedTitle, text: str, scope: str = "") -> str:
     """``**Severance** (show), season 3 - starts 14 May``."""
-    return f"**{as_text(title.title)}** ({title.media_type.value}){scope} - {text}"
+    name = display_title(title.title, title.year, title.country) if title.country else title.title
+    return f"**{as_text(name)}** ({title.media_type.value}){scope} - {text}"
 
 
 def _home_text(movie: MovieInCinemas) -> str:

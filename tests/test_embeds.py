@@ -1,10 +1,14 @@
-from medialab_contracts import JobProgress, MediaType, TransferInfo
+import pytest
+from medialab_contracts import DiscoverItem, JobProgress, MediaType, TransferInfo, UndatedTitle
 
-from medialab_bot.embeds import jobs_embed, storage_embed, transfers_embed
+from medialab_bot.embeds import display_title, jobs_embed, storage_embed, transfers_embed
 from medialab_bot.format import PROGRESS_BAR_EMPTY, PROGRESS_BAR_FILLED
+from medialab_bot.releases import upcoming_lines
 from medialab_bot.schemas.jobs import JobsResponse, JobView
 from medialab_bot.schemas.system import DiskUsageResponse
+from medialab_bot.schemas.tmdb import TmdbSearchResult
 from medialab_bot.schemas.transfers import MergedTransfersResponse
+from medialab_bot.titles import from_followed, from_listing, from_search
 
 
 def _make_transfer(**kwargs) -> TransferInfo:
@@ -170,3 +174,29 @@ def test_jobs_embed_caps_fields_at_discord_limit():
     embed = jobs_embed(jobs)
     assert len(embed.fields) == DISCORD_EMBED_MAX_FIELDS
     assert "2 more" in (embed.footer.text or "")
+
+
+@pytest.mark.parametrize(
+    ("year", "country", "text"),
+    [
+        ("2001", "UK", "The Office (UK, 2001)"),
+        (None, "UK", "The Office (UK)"),
+        ("2001", None, "The Office (2001)"),
+        (None, None, "The Office"),
+    ],
+)
+def test_a_title_says_where_it_is_from(year, country, text):
+    assert display_title("The Office", year, country) == text
+
+
+def test_every_source_of_a_title_keeps_its_country():
+    office = {"tmdb_id": 2996, "title": "The Office", "year": "2001", "country": "UK"}
+    found = TmdbSearchResult(
+        **office, media_type="tv", overview="", vote_average=8.0, poster_path=None
+    )
+    listed = DiscoverItem(**office, media_type=MediaType.SHOW)
+    followed = UndatedTitle(**office, media_type=MediaType.SHOW)
+    titles = (from_search(found), from_listing(listed), from_followed(followed))
+    assert {title.name for title in titles} == {"The Office (UK, 2001)"}
+    [_, line] = upcoming_lines([], [], [followed], [])[:2]
+    assert "The Office (UK, 2001)" in line and "(show)" in line

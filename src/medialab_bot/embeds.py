@@ -85,8 +85,10 @@ def storage_embed(response: DiskUsageResponse) -> discord.Embed:
     return embed
 
 
-def display_title(title: str, year: str | None) -> str:
-    return f"{title} ({year})" if year else title
+def display_title(title: str, year: str | None, country: str | None = None) -> str:
+    """``The Office (UK, 2001)``; the country is only known when another shares the name."""
+    origin = ", ".join(part for part in (country, year) if part)
+    return f"{title} ({origin})" if origin else title
 
 
 def follow_marker(level: FollowLevel | None) -> str:
