@@ -6,6 +6,7 @@ import discord
 import httpx
 
 from medialab_bot.actions import Actions
+from medialab_bot.client import RefusedError
 from medialab_bot.commands import Commands
 from medialab_bot.door import Door
 from medialab_bot.matching import titled_exactly
@@ -79,13 +80,15 @@ class Conversation:
             await reply.say(MENU_TEXT, view=MenuView(self._actions))
             return
         request = understand(text)
-        if request.maybe_title and await titled_exactly(self._actions.client, request.text):
-            # "Get Out" is a movie first; without such a title it is a command.
-            request = as_title(request.text)
-        elif request.intent is not Intent.FIND:
-            reply.search_instead(lambda: self._search_instead(request))
         try:
+            if request.maybe_title and await titled_exactly(self._actions.client, request.text):
+                # "Get Out" is a movie first; without such a title it is a command.
+                request = as_title(request.text)
+            elif request.intent is not Intent.FIND:
+                reply.search_instead(lambda: self._search_instead(request))
             self._tally.note(await self._commands.run(reply, request))
+        except RefusedError as refused:
+            await reply.say(str(refused))
         except discord.HTTPException as error:
             if error.status != httpx.codes.BAD_REQUEST:
                 raise

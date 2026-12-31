@@ -45,6 +45,7 @@ RUNNING_JOB_STATUSES = frozenset(
 )
 ADDING_TEXT = "adding"
 LOOKING_TEXT = "looking for a good copy"
+WAITS_FOR_ADMIN_TEXT = "waits for an admin"
 UPDATES_MARKER = "keeping you posted"
 FOLLOW_MARKERS = {
     FollowLevel.DOWNLOAD: "coming up",

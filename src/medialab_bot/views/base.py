@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import discord
 
+from medialab_bot.client import RefusedError, answer_for
 from medialab_bot.constants import (
     DISCORD_BUTTON_MAX_LABEL_LENGTH,
     DISCORD_MESSAGE_MAX_LENGTH,
@@ -45,9 +46,13 @@ class PrivateView(discord.ui.View):
 
 
 async def say_it_failed(interaction: discord.Interaction, error: Exception) -> None:
-    logger.error("A button press failed", exc_info=error)
+    text = FAILED_MESSAGE
+    if isinstance(error, RefusedError):
+        text = str(error)
+    else:
+        logger.error("A button press failed", exc_info=error)
     try:
-        await (await Reply.to(interaction)).say(FAILED_MESSAGE)
+        await (await Reply.to(interaction)).say(text)
     except discord.HTTPException as refused:
         logger.warning("Could not say so either: Discord said %s", refused.status)
 
@@ -89,6 +94,8 @@ class Reply:
         user_id: int,
         place: Place,
     ) -> None:
+        # Nothing is answered without a Reply, so no call can miss who it is for.
+        answer_for(user_id)
         self._send = send
         self.talk = talk
         self.user_id = user_id
@@ -104,6 +111,13 @@ class Reply:
         talk = interaction.client.memory.of(interaction.user.id)
         place = Place(interaction.channel, interaction.id)
         return cls(interaction.followup.send, talk, interaction.user.id, place)
+
+    async def run(self, act: Act) -> None:
+        """Answers a press. A refusal takes the place of the note, if there is one."""
+        try:
+            await act(self)
+        except RefusedError as refused:
+            await self.say(str(refused))
 
     def search_instead(self, button: Callable[[], discord.ui.Item]) -> None:
         """Adds this button to the answer, whatever it turns out to be."""
@@ -185,7 +199,7 @@ class ActButton(discord.ui.Button):
                 if self.view is not None:
                     self.view.stop()
                 await interaction.response.edit_message(view=None)
-            await self._act(await Reply.to(interaction))
+            await (await Reply.to(interaction)).run(self._act)
         finally:
             if not self._once:
                 self._running_for.discard(user_id)
@@ -216,7 +230,7 @@ class _PickMenu(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await self._acts[self.values[0]].act(await Reply.to(interaction))
+        await (await Reply.to(interaction)).run(self._acts[self.values[0]].act)
 
 
 class PickView(PrivateView):

@@ -38,10 +38,16 @@ The bot runs as a container from the workspace `docker-compose.yml`; see the
 
 ## Who may use it
 
-Only people approved in the web UI, under Settings > Discord people. A person
+Only people approved in the web UI, under Settings > People. A person
 writes anything to the bot in a private message, appears there, and is let in
 with **Approve**; the bot then says hello. The first person is approved the same
 way. **Remove** takes effect at their next message or button press.
+
+Every call to the gateway carries who it is for, and the gateway decides. Someone
+who is connected to a person in the web UI (People) may do in Discord what that
+person may do there; anyone else who is approved is a general user, who looks
+around, adds titles and takes off what they added themselves. What only an admin
+may do is answered with a line that says so.
 
 Everyone else, and everyone inside a server, gets one of about 100 rude lines
 that say nothing about what the bot does, at most one per person every 10

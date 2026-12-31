@@ -7,6 +7,7 @@ from functools import partial
 import discord
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
+from medialab_bot.client import RefusedError
 from medialab_bot.embeds import storage_embed, transfers_embed
 from medialab_bot.home_address import is_home_address
 from medialab_bot.views.base import ActButton, ActView, Reply
@@ -46,7 +47,12 @@ _WITHOUT_SCHEME = "http://"
 
 class StatusActions(Part):
     async def transfers(self, reply: Reply) -> None:
-        response = await self._client.get_transfers()
+        try:
+            response = await self._client.get_transfers()
+        except RefusedError:
+            # The list is for admins; what was added says how far it is, too.
+            await self._actions.watchlist.show_all(reply)
+            return
         if response is None:
             await reply.say(NO_ANSWER_MESSAGE)
         elif not response.transfers.data:

@@ -5,6 +5,7 @@ import httpx
 from medialab_contracts import API_KEY_HEADER
 from pydantic import BaseModel, ValidationError
 
+from medialab_bot.client._asking import say_who, stop_when_refused
 from medialab_bot.schemas.errors import GatewayError
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ class _BaseClient:
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers={API_KEY_HEADER: api_key},
+            event_hooks={"request": [say_who], "response": [stop_when_refused]},
         )
         self._torrent_search_timeout = torrent_search_timeout
 

@@ -22,6 +22,7 @@ from medialab_contracts import (
 )
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
+from medialab_bot.client import RefusedError
 from medialab_bot.constants import (
     ADD_LABEL,
     ADDING_TEXT,
@@ -30,6 +31,7 @@ from medialab_bot.constants import (
     KEEP_POSTED_LABEL,
     LOOKING_TEXT,
     UPDATES_MARKER,
+    WAITS_FOR_ADMIN_TEXT,
 )
 from medialab_bot.embeds import title_embed, title_list_embed
 from medialab_bot.format import as_text
@@ -163,6 +165,8 @@ def item_details(item: WatchlistItem) -> str:
         parts.append(_movie_text(item.movie))
     if item.follow is not None and item.follow.last_submitted:
         parts.append(f"last added {item.follow.last_submitted}")
+    if item.waits_for_admin:
+        parts.append(WAITS_FOR_ADMIN_TEXT)
     if item.in_library:
         parts.append(IN_LIBRARY_MARKER)
     return " - ".join(parts)
@@ -440,10 +444,12 @@ class WatchlistActions(Part):
             )
         started = None
         if added is not None:
-            started = await self._client.follow(title.media_type, title.tmdb_id, request)
-            # The message may be old: a title that was started since stays.
-            if started is None and added.kind is WatchlistKind.SAVED:
-                await self._client.remove_from_watchlist(title.media_type, title.tmdb_id)
+            try:
+                started = await self._client.follow(title.media_type, title.tmdb_id, request)
+            finally:
+                # The message may be old: a title that was started since stays.
+                if started is None and added.kind is WatchlistKind.SAVED:
+                    await self._client.remove_from_watchlist(title.media_type, title.tmdb_id)
         if started is None:
             await reply.say(NOT_CHANGED_MESSAGE)
             return
@@ -579,7 +585,24 @@ class WatchlistActions(Part):
         await self._change(reply, item, self._client.pause_follow, _POSTED_TEXT)
 
     async def resume_item(self, reply: Reply, *, item: WatchlistItem) -> None:
-        await self._change(reply, item, self._client.resume_follow, _ADDED_AGAIN_TEXT)
+        try:
+            await self._change(reply, item, self._client.resume_follow, _ADDED_AGAIN_TEXT)
+        except RefusedError:
+            # Changing the level is for admins; anyone may add the title themselves.
+            await self._change(reply, item, partial(self._add_as_chosen, item), _ADDED_AGAIN_TEXT)
+
+    async def _add_as_chosen(
+        self, item: WatchlistItem, media_type: MediaType, tmdb_id: int
+    ) -> WatchlistItem | None:
+        request: FollowRequest | MovieFollowRequest
+        if item.follow is not None:
+            chosen = item.follow.model_dump(include=set(FollowRequest.model_fields) - {"level"})
+            request = FollowRequest.model_validate({**chosen, "level": FollowLevel.DOWNLOAD})
+        elif item.movie is not None:
+            request = MovieFollowRequest(quality=item.movie.quality, level=FollowLevel.DOWNLOAD)
+        else:
+            return None
+        return await self._client.follow(media_type, tmdb_id, request)
 
     async def _retry_movie(self, reply: Reply, *, item: WatchlistItem) -> None:
         await self._change(
