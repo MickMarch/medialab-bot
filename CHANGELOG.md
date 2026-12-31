@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.31.0] - 2026-12-31
+
 ### Added
 
 - `attention` goes through everything that needs you, one by one, with a button for everything that can be done, and Skip and Stop. A message about something that needs an admin has a "Show me" button that leads there (MickMarch/medialab#263).
