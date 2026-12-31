@@ -963,6 +963,13 @@ async def test_a_vanished_torrent_offers_redo_instead_of_retry(mock_client, mick
     assert (await mick.write("1")).buttons == ["Redo", "Dismiss", "Title"]
 
 
+async def test_what_may_be_another_show_is_not_retried(mock_client, mick) -> None:
+    held = job(status="NEEDS_ATTENTION", attention_cause="MAY_BE_WRONG")
+    mock_client.list_jobs.return_value = JobsResponse(status="success", jobs=[held])
+    await mick.write("what failed")
+    assert (await mick.write("1")).buttons == ["Dismiss", "Title"]
+
+
 # --- library ---
 
 
