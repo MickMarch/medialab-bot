@@ -73,7 +73,11 @@ class JobActions(Part):
         ]
 
     async def show_all(self, reply: Reply, *statuses: str) -> None:
-        jobs = await self._jobs(reply, statuses)
+        try:
+            jobs = await self._jobs(reply, statuses)
+        except RefusedError:
+            await self._actions.watchlist.show_all(reply)
+            return
         if jobs is not None:
             await self._offer(reply, jobs, NO_JOBS_MESSAGE)
 

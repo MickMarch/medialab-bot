@@ -22,6 +22,7 @@ from medialab_contracts import (
 )
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
+from medialab_bot.client import RefusedError
 from medialab_bot.constants import (
     ADD_LABEL,
     ADDING_TEXT,
@@ -584,7 +585,24 @@ class WatchlistActions(Part):
         await self._change(reply, item, self._client.pause_follow, _POSTED_TEXT)
 
     async def resume_item(self, reply: Reply, *, item: WatchlistItem) -> None:
-        await self._change(reply, item, self._client.resume_follow, _ADDED_AGAIN_TEXT)
+        try:
+            await self._change(reply, item, self._client.resume_follow, _ADDED_AGAIN_TEXT)
+        except RefusedError:
+            # Changing the level is for admins; anyone may add the title themselves.
+            await self._change(reply, item, partial(self._add_as_chosen, item), _ADDED_AGAIN_TEXT)
+
+    async def _add_as_chosen(
+        self, item: WatchlistItem, media_type: MediaType, tmdb_id: int
+    ) -> WatchlistItem | None:
+        request: FollowRequest | MovieFollowRequest
+        if item.follow is not None:
+            chosen = item.follow.model_dump(include=set(FollowRequest.model_fields) - {"level"})
+            request = FollowRequest.model_validate({**chosen, "level": FollowLevel.DOWNLOAD})
+        elif item.movie is not None:
+            request = MovieFollowRequest(quality=item.movie.quality, level=FollowLevel.DOWNLOAD)
+        else:
+            return None
+        return await self._client.follow(media_type, tmdb_id, request)
 
     async def _retry_movie(self, reply: Reply, *, item: WatchlistItem) -> None:
         await self._change(

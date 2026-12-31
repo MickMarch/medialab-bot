@@ -112,6 +112,13 @@ class Reply:
         place = Place(interaction.channel, interaction.id)
         return cls(interaction.followup.send, talk, interaction.user.id, place)
 
+    async def run(self, act: Act) -> None:
+        """Answers a press. A refusal takes the place of the note, if there is one."""
+        try:
+            await act(self)
+        except RefusedError as refused:
+            await self.say(str(refused))
+
     def search_instead(self, button: Callable[[], discord.ui.Item]) -> None:
         """Adds this button to the answer, whatever it turns out to be."""
         self._otherwise = button
@@ -192,7 +199,7 @@ class ActButton(discord.ui.Button):
                 if self.view is not None:
                     self.view.stop()
                 await interaction.response.edit_message(view=None)
-            await self._act(await Reply.to(interaction))
+            await (await Reply.to(interaction)).run(self._act)
         finally:
             if not self._once:
                 self._running_for.discard(user_id)
@@ -223,7 +230,7 @@ class _PickMenu(discord.ui.Select):
         )
 
     async def callback(self, interaction: discord.Interaction) -> None:
-        await self._acts[self.values[0]].act(await Reply.to(interaction))
+        await (await Reply.to(interaction)).run(self._acts[self.values[0]].act)
 
 
 class PickView(PrivateView):

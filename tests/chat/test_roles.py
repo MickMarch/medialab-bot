@@ -1,22 +1,11 @@
 """What a general user is told, and what waits for an admin."""
 
-import pytest
-from medialab_contracts import BestDownloadResult, WatchlistResponse
+from medialab_contracts import BestDownloadResult, FollowLevel, WatchlistResponse
 
 from medialab_bot.client import RefusedError
-from tests.chat.person import Person, Shown
+from tests.chat.gateway import followed_show
 
-NO = RefusedError("Only an admin of medialab can do that. Nothing was changed.")
-
-
-async def refused_press(person: Person, label: str) -> Shown:
-    """Discord's library hands the error of a press to the view."""
-    shown = person.last
-    view, button, press = shown.view, shown.button(label), person._interaction(shown)
-    with pytest.raises(RefusedError) as refused:
-        await button.callback(press)
-    await view.on_error(press, refused.value, button)
-    return person.last
+NO = RefusedError("Only an admin of medialab can do that.")
 
 
 async def test_a_refused_message_says_so(mock_client, mick) -> None:
@@ -27,7 +16,7 @@ async def test_a_refused_message_says_so(mock_client, mick) -> None:
 async def test_a_refused_press_says_so(mock_client, mick, caplog) -> None:
     mock_client.stop_seeding.side_effect = NO
     await mick.write("stop seeding")
-    assert "Only an admin" in (await refused_press(mick, "Stop seeding")).text
+    assert "Only an admin" in (await mick.press("Stop seeding")).text
     assert not caplog.records
 
 
@@ -51,5 +40,35 @@ async def test_a_refused_start_leaves_nothing_on_the_list(mock_client, mick) -> 
     mock_client.list_watchlist.return_value = WatchlistResponse(items=[])
     mock_client.follow.side_effect = NO
     await mick.write("keep me posted about the bear")
-    assert "Only an admin" in (await refused_press(mick, "Just keep me posted")).text
+    assert "Only an admin" in (await mick.press("Just keep me posted")).text
     mock_client.remove_from_watchlist.assert_awaited_once()
+
+
+async def test_a_refusal_takes_the_place_of_the_note(mock_client, mick) -> None:
+    mock_client.check_follow.side_effect = NO
+    mock_client.list_watchlist.side_effect = None
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[followed_show()])
+    await mick.write("coming up")
+    await mick.pick("The Bear")
+    before = len(mick.shown)
+    assert "Only an admin" in (await mick.press("Check now")).text
+    assert len(mick.shown) == before + 1
+
+
+async def test_lists_for_admins_lead_to_what_was_added(mock_client, mick) -> None:
+    mock_client.list_jobs.side_effect = NO
+    mock_client.get_transfers.side_effect = NO
+    for text in ("jobs", "downloads"):
+        assert "Coming Up" in (await mick.write(text)).text
+
+
+async def test_a_title_with_news_only_can_be_added(mock_client, mick) -> None:
+    item = followed_show()
+    item.follow.paused = True
+    mock_client.list_watchlist.side_effect = None
+    mock_client.list_watchlist.return_value = WatchlistResponse(items=[item])
+    mock_client.resume_follow.side_effect = NO
+    await mick.write("resume the bear")
+    assert "Only an admin" not in (await mick.press("Add to Library")).text
+    asked = mock_client.follow.await_args.args[2]
+    assert (asked.level, asked.start) == (FollowLevel.DOWNLOAD, item.follow.start)

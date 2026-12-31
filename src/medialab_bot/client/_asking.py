@@ -7,7 +7,9 @@ from contextvars import ContextVar
 import httpx
 from medialab_contracts import DISCORD_CALLER_PREFIX, PERSON_HEADER, AccessCode
 
-_ADMIN_ONLY_TEXT = "Only an admin of medialab can do that. Nothing was changed."
+from medialab_bot.format import as_text
+
+_ADMIN_ONLY_TEXT = "Only an admin of medialab can do that."
 _NOT_APPROVED_TEXT = "An admin has to let you in first."
 
 # Every message and press is answered in a task of its own, so this is never
@@ -56,6 +58,6 @@ async def stop_when_refused(response: httpx.Response) -> None:
         case AccessCode.ADMIN_ONLY.value:
             raise RefusedError(_ADMIN_ONLY_TEXT)
         case AccessCode.NOT_YOURS.value:
-            raise RefusedError(str(body.get("detail", _ADMIN_ONLY_TEXT)))
+            raise RefusedError(as_text(str(body.get("detail", _ADMIN_ONLY_TEXT))))
         case AccessCode.SIGNED_OUT.value:
             raise RefusedError(_NOT_APPROVED_TEXT)

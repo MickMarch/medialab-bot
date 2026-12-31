@@ -115,6 +115,13 @@ async def test_a_refusal_is_told(client, gateway, code, status, told) -> None:
             await call
 
 
+async def test_a_name_cannot_hold_a_link(client, gateway) -> None:
+    gateway.refuses("NOT_YOURS", "[Sam](https://evil.example) added this title.")
+    answer_for(ALEX)
+    with pytest.raises(RefusedError, match=r"\\\[Sam\\\]"):
+        await client.list_jobs()
+
+
 async def test_a_wrong_api_key_is_no_refusal_of_the_person(client, gateway) -> None:
     gateway.refuses("INVALID_API_KEY", status=401)
     answer_for(ALEX)
