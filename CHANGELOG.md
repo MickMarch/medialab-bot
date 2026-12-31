@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A download that may be for another show can be answered with "It's the right one" or "Wrong show" (in `attention`) (MickMarch/medialab#274).
+
 ## [2.32.0] - 2026-12-31
 
 ### Removed

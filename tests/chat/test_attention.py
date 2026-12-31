@@ -155,3 +155,12 @@ async def test_whoever_may_not_delete_tells_the_admins(mock_client, mick) -> Non
 async def test_an_admin_who_is_done_with_a_title_sees_the_plan(mock_client, mick) -> None:
     assert "cannot be undone" in (await mick.write("done with dune")).text
     assert changes(mock_client) == []
+
+
+async def test_a_download_that_may_be_another_show(mock_client, mick, items) -> None:
+    held = STUCK.model_copy(update={"actions": [A.RIGHT_SHOW, A.WRONG_SHOW]})
+    items[:] = [held]
+    first = await mick.write("attention")
+    assert first.buttons[:2] == ["It's the right one", "Wrong show"]
+    await mick.press("Wrong show")
+    mock_client.deal_with.assert_awaited_once_with("job-1", A.WRONG_SHOW)
