@@ -12,7 +12,6 @@ from medialab_contracts import (
     LibraryDeleteRequest,
     LibrarySelection,
     MediaType,
-    SeasonFollowMode,
 )
 
 from medialab_bot.client import OrchestratorClient
@@ -65,10 +64,6 @@ async def test_get_paths_are_built_from_the_shared_prefix(client, call, expected
         (lambda c: c.resume_follow(MediaType.SHOW, 1), "/watchlist/show/1/follow/resume"),
         (lambda c: c.check_follow(MediaType.SHOW, 1), "/watchlist/show/1/follow/check"),
         (lambda c: c.retry_movie(1), "/watchlist/movie/1/retry"),
-        (
-            lambda c: c.decide_season(1, 2, SeasonFollowMode.EPISODES),
-            "/watchlist/show/1/seasons/2/decision",
-        ),
         (
             lambda c: c.library_deletion_plan(LibrarySelection(item_id="a" * 32)),
             "/library/deletion-plan",

@@ -25,8 +25,6 @@ from medialab_contracts import (
     PeopleSearchResponse,
     PersonHit,
     ReleaseKind,
-    SeasonFollowMode,
-    SeasonFollowState,
     SubmissionState,
     TitleDetail,
     TitleEnding,
@@ -896,22 +894,6 @@ async def test_a_stopped_movie_can_be_retried(mock_client, mick) -> None:
     await mick.write("1")
     await mick.press("Retry")
     mock_client.retry_movie.assert_awaited_once()
-
-
-async def test_a_season_without_a_pack(mock_client, mick) -> None:
-    state = SeasonFollowState(season=1, mode=SeasonFollowMode.PACK_NOT_FOUND)
-    mock_client.watchlist_episodes.return_value = show(seasons_follow=[state])
-    await mick.write("my watchlist")
-    card = await mick.pick("The Bear")
-    assert "not found in one piece" in card.text
-    asked = await mick.write("3")
-    assert "episode by episode" in asked.text
-    assert changes(mock_client) == []
-    await mick.press("Yes")
-    mock_client.decide_season.assert_awaited_once_with(BEAR, 1, SeasonFollowMode.EPISODES)
-
-
-# --- episodes ---
 
 
 async def test_episodes_and_what_is_missing(mick) -> None:

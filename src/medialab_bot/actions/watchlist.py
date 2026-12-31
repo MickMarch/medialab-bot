@@ -16,7 +16,6 @@ from medialab_contracts import (
     MovieFollowRequest,
     MovieFollowState,
     MovieStage,
-    SeasonFollowMode,
     WatchlistItem,
     WatchlistKind,
 )
@@ -76,11 +75,6 @@ _STAGES = {
     MovieStage.HAS_CAM: "cinema recording in the library, waiting for the home release",
     MovieStage.REPLACING: "adding the home release in place of the recording",
     MovieStage.STOPPED: "delayed: its copy failed or was deleted",
-}
-_PACK_CHOICES = {
-    SeasonFollowMode.PACK_RETRY_TIMEOUT: "search longer",
-    SeasonFollowMode.PACK_RETRY_SEEDERS: "accept rarer copies",
-    SeasonFollowMode.EPISODES: "episode by episode",
 }
 _UPCOMING_CUT_NOTE = "There is more than fits here."
 
@@ -343,62 +337,10 @@ class WatchlistActions(Part):
             title.name, None, overview="\n".join(lines), poster_path=item.poster_path
         )
         embed.set_footer(text=COMING_UP)
-        waiting = await self._pack_questions(item)
-        if waiting:
-            await reply.offer(
-                "A season was not found in one piece. How should it go on?",
-                waiting,
-                embed=embed,
-                buttons=buttons,
-                placeholder="Choose for the season...",
-            )
-        else:
-            await reply.say(embed=embed, view=ActView(*buttons))
+        await reply.say(embed=embed, view=ActView(*buttons))
 
     async def _title_card(self, reply: Reply, *, title: Title) -> None:
         await self._actions.titles.card(reply, title)
-
-    async def _pack_questions(self, item: WatchlistItem) -> list[Option]:
-        if item.follow is None:
-            return []
-        show = await self._client.watchlist_episodes(item.tmdb_id)
-        if show is None:
-            return []
-        return [
-            Option(
-                label=f"Season {state.season}: {label}",
-                act=partial(self._decide, item=item, season=state.season, mode=mode),
-                by_text=partial(self._confirm_decision, item=item, season=state.season, mode=mode),
-            )
-            for state in show.seasons_follow
-            if state.mode is SeasonFollowMode.PACK_NOT_FOUND
-            for mode, label in _PACK_CHOICES.items()
-        ]
-
-    async def _confirm_decision(
-        self, reply: Reply, *, item: WatchlistItem, season: int, mode: SeasonFollowMode
-    ) -> None:
-        await reply.say(
-            f"**{_name(item)}**, season {season}: {_PACK_CHOICES[mode]}?",
-            view=ActView(
-                ActButton(
-                    "Yes",
-                    partial(self._decide, item=item, season=season, mode=mode),
-                    once=True,
-                    style=discord.ButtonStyle.primary,
-                )
-            ),
-        )
-
-    async def _decide(
-        self, reply: Reply, *, item: WatchlistItem, season: int, mode: SeasonFollowMode
-    ) -> None:
-        done = await self._client.decide_season(item.tmdb_id, season, mode)
-        await reply.say(
-            NOT_CHANGED_MESSAGE
-            if done is None
-            else f"**{_name(item)}**, season {season}: {_PACK_CHOICES[mode]}."
-        )
 
     async def _form(self, reply: Reply, *, title: Title, current: WatchlistItem | None) -> None:
         seasons = []

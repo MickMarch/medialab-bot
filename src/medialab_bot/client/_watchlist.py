@@ -4,8 +4,6 @@ from medialab_contracts import (
     MediaType,
     MovieFollowRequest,
     MovieReleaseState,
-    SeasonFollowMode,
-    SeasonFollowState,
     UpcomingResponse,
     WatchlistAddRequest,
     WatchlistItem,
@@ -84,14 +82,6 @@ class _WatchlistMixin(_BaseClient):
     async def watchlist_episodes(self, tmdb_id: int) -> FollowedShow | None:
         data = await self._get(f"{_path(MediaType.SHOW, tmdb_id)}/episodes")
         return self._parse(FollowedShow, data)
-
-    async def decide_season(
-        self, tmdb_id: int, season: int, mode: SeasonFollowMode
-    ) -> SeasonFollowState | None:
-        data = await self._post(
-            f"{_path(MediaType.SHOW, tmdb_id)}/seasons/{season}/decision", json={"mode": mode.value}
-        )
-        return self._parse(SeasonFollowState, data)
 
     async def retry_episode(self, tmdb_id: int, season: int, episode: int) -> bool:
         return await self._delete_no_content(
