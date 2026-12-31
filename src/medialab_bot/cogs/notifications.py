@@ -10,7 +10,7 @@ from collections.abc import Callable
 
 import discord
 from discord.ext import commands, tasks
-from medialab_contracts import NoticeResult
+from medialab_contracts import NoticeResult, PendingNotice
 
 from medialab_bot.client import OrchestratorClient
 from medialab_bot.delivery import deliver
@@ -25,13 +25,13 @@ class NotificationsCog(commands.Cog):
         bot: commands.Bot,
         client: OrchestratorClient,
         door: Door,
-        menu: Callable[[], discord.ui.View],
+        view_of: Callable[[PendingNotice], discord.ui.View | None],
         poll_seconds: float,
     ) -> None:
         self._bot = bot
         self._client = client
         self._door = door
-        self._menu = menu
+        self._view_of = view_of
         # By message id, kept until the gateway has them, so a message Discord
         # accepted is not sent again only because the gateway was away.
         self._unreported: dict[int, NoticeResult] = {}
@@ -64,7 +64,7 @@ class NotificationsCog(commands.Cog):
         for notice in pending.notices:
             # A report the gateway refuses must not hold up new messages.
             if notice.id not in self._unreported:
-                self._unreported[notice.id] = await deliver(self._bot, notice, self._menu)
+                self._unreported[notice.id] = await deliver(self._bot, notice, self._view_of)
         await self._report()
 
     async def _report(self) -> None:

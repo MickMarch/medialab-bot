@@ -5,10 +5,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import discord
 import pytest
+from medialab_contracts import PendingNotice
 
 from medialab_bot.bot import MedialabBot
 from medialab_bot.views.base import ActButton
-from medialab_bot.views.menu import MenuView
+from medialab_bot.views.menu import AttentionView, MenuView
 from tests.helpers import make_interaction
 
 GUILD_ID = 5
@@ -19,6 +20,7 @@ BUTTONS = [
     "Library",
     "Downloads",
     "Jobs",
+    "Needs attention",
     "Storage",
     "Stop seeding",
     "Delete",
@@ -46,7 +48,7 @@ async def test_no_commands_exist_and_old_ones_are_removed(bot, mocker) -> None:
     guilds = [call.kwargs.get("guild") for call in sync.await_args_list]
     assert guilds[0] is None
     assert guilds[1].id == GUILD_ID
-    assert len(bot.persistent_views) == 2
+    assert len(bot.persistent_views) == 3
 
 
 async def test_a_failed_removal_of_old_commands_does_not_stop_the_bot(bot, mocker, caplog) -> None:
@@ -111,7 +113,27 @@ async def test_an_answer_passes_its_filter_on(mock_client, mick) -> None:
     await mick.write("menu")
     await mick.press("Jobs")
     await mick.press("Need attention")
-    mock_client.list_jobs.assert_awaited_once_with(status="NEEDS_ATTENTION")
+    mock_client.attention.assert_awaited_once()
+    await mick.write("menu")
+    await mick.press("Jobs")
+    await mick.press("Failed")
+    mock_client.list_jobs.assert_awaited_once_with(status="FAILED")
+
+
+@pytest.mark.parametrize(
+    ("fields", "labels"),
+    [({"show_attention": True}, ["Show me"]), ({"show_menu": True}, BUTTONS), ({}, None)],
+)
+async def test_a_message_has_the_buttons_it_asks_for(bot, fields, labels) -> None:
+    notice = PendingNotice(id=1, recipient_id="1", content="x", nonce="n", **fields)
+    view = bot._view_of(notice)
+    assert (view and [button.label for button in view.children]) == labels
+
+
+async def test_show_me_works_after_a_restart(bot) -> None:
+    view = AttentionView(bot.actions, timeout=None)
+    assert view.is_persistent()
+    assert view.children[0].custom_id == "attention:show"
 
 
 async def test_the_menu_of_everyone_is_one_object(mock_client, mock_config) -> None:

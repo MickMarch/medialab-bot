@@ -54,7 +54,9 @@ def refusal(error: Exception) -> str | None:
 
 
 async def deliver(
-    bot: discord.Client, notice: PendingNotice, menu: Callable[[], discord.ui.View]
+    bot: discord.Client,
+    notice: PendingNotice,
+    view_of: Callable[[PendingNotice], discord.ui.View | None],
 ) -> NoticeResult:
     """Send one message. Anything short of a clear refusal is tried again, so
     a disconnect, rate limit or outage never loses it."""
@@ -64,7 +66,7 @@ async def deliver(
             int(notice.recipient_id),
             notice.content,
             nonce=notice.nonce,
-            view=menu() if notice.show_menu else None,
+            view=view_of(notice),
         )
     except Exception as error:
         refused = refusal(error)

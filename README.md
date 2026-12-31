@@ -69,7 +69,8 @@ the command words do not matter; a title goes to TMDB as it is written.
 | Coming Up | `coming up`, `upcoming`, `keep adding the bear`, `add the bear from season 3`, `keep me posted about dune`, `check the bear now`, `stop adding the bear` (the older `follow dune`, `updates only for the bear`, `stop following the bear`, `add dune to auto download`, `pause the bear`, `resume` and `my watchlist` work too) |
 | Episodes | `episodes of the bear`, `what am I missing from the bear` |
 | Jobs | `what's downloading`, `is dune done`, `what failed`, `retry dune`, `dismiss dune`, `redo dune` |
-| Library | `do I have dune`, `what movies do I have`, `delete dune`, `delete the bear season 1` |
+| Attention | `attention`, `what needs attention`: what needs you, one by one, with a button for everything that can be done |
+| Library | `do I have dune`, `what movies do I have`, `delete dune`, `delete the bear season 1`, `done with dune` |
 | The rest | `how much space is left`, `stop seeding`, `messages on`, `clear chat`, `link`, `menu`, `help`, `cancel` |
 
 - **Writing never starts, stops or deletes anything.** The bot shows what it
@@ -110,8 +111,8 @@ after the press stays too.
 
 ## The menu
 
-Popular, Release dates, Coming Up, Library, Downloads, Jobs, Storage, Stop seeding, Delete,
-Messages on/off, Website and Clear chat. The menu works for good, also after a restart. Other
+Popular, Release dates, Coming Up, Library, Downloads, Jobs, Needs attention, Storage,
+Stop seeding, Delete, Messages on/off, Website and Clear chat. The menu works for good, also after a restart. Other
 buttons stop working after an hour or a restart; write again or open the menu.
 
 **Website** (or `link`) answers with the gateway's setting `web_address`. **Change

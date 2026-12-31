@@ -1,0 +1,157 @@
+"""Going through what needs somebody, one by one."""
+
+import pytest
+from medialab_contracts import (
+    AttentionAction,
+    AttentionItem,
+    AttentionKind,
+    AttentionResult,
+    MediaType,
+)
+
+from medialab_bot.actions.attention import NOTHING_MESSAGE, STOPPED_MESSAGE
+from medialab_bot.actions.library import DONE_WITH_LABEL
+from medialab_bot.client import RefusedError
+from medialab_bot.schemas.errors import GatewayError
+from tests.chat.gateway import DUNE, DUNE_ITEM, changes
+
+A = AttentionAction
+STUCK = AttentionItem(
+    id="job-1",
+    kind=AttentionKind.STUCK_DOWNLOAD,
+    media_type=MediaType.MOVIE,
+    tmdb_id=DUNE,
+    title="Dune",
+    year="2021",
+    job_id="1",
+    text="Alex is waiting for Dune. The copy stopped downloading.",
+    actions=[A.TRY_ANOTHER, A.CHOOSE_VERSION, A.GIVE_UP],
+)
+DONE = AttentionItem(
+    id="done-x",
+    kind=AttentionKind.DONE_WITH,
+    media_type=MediaType.MOVIE,
+    tmdb_id=DUNE,
+    title="Dune",
+    item_id=DUNE_ITEM,
+    text="Alex is done with Dune, 8 GB.",
+    actions=[A.DELETE, A.KEEP],
+)
+PERSON = AttentionItem(
+    id="person-x", kind=AttentionKind.NEW_PERSON, title="*Kim*", text='"*Kim*" wants to use it.'
+)
+
+
+@pytest.fixture
+def items(mock_client):
+    """What needs somebody; an item that was dealt with is gone."""
+    left = [STUCK, DONE, PERSON]
+    mock_client.attention.side_effect = lambda: list(left)
+
+    async def deal(item_id, action):
+        left[:] = [item for item in left if item.id != item_id]
+        return AttentionResult(text=f"{action.value} is done.")
+
+    mock_client.deal_with.side_effect = deal
+    return left
+
+
+async def test_one_after_the_other(mock_client, mick, items) -> None:
+    first = await mick.write("attention")
+    assert first.text.startswith("**1 of 3** - Alex is waiting for Dune.")
+    assert first.buttons[:5] == ["Try another copy", "Choose a version", "Give up", "Skip", "Stop"]
+    assert changes(mock_client) == []
+    second = await mick.press("Try another copy")
+    mock_client.deal_with.assert_awaited_once_with("job-1", A.TRY_ANOTHER)
+    assert first.buttons == []
+    lines = second.text.splitlines()
+    assert lines[0] == "try\\_another is done."
+    assert lines[1].startswith("**1 of 2** - Alex is done with Dune")
+    third = await mick.press("Skip")
+    assert "**2 of 2**" in third.text and "\\*Kim\\*" in third.text
+    assert third.buttons == ["Website", "Skip", "Stop"]
+    end = await mick.press("Skip")
+    assert "You skipped 2; write `attention` to see them again." in end.text
+    assert "**1 of 2**" in (await mick.write("attention")).text
+
+
+async def test_stopping_and_nothing_to_do(mock_client, mick, items) -> None:
+    await mick.write("what needs attention")
+    assert (await mick.press("Stop")).content == STOPPED_MESSAGE
+    assert changes(mock_client) == []
+    items.clear()
+    assert (await mick.write("attention")).content == NOTHING_MESSAGE
+
+
+async def test_a_refused_press_says_why_and_shows_what_is_left(mock_client, mick, items) -> None:
+    refusal = GatewayError(code="INVALID_INPUT", detail="No other good copy.", status_code=409)
+    mock_client.deal_with.side_effect = [refusal]
+    await mick.write("attention")
+    again = await mick.press("Try another copy")
+    assert again.text.startswith("No other good copy.\n**1 of 3** - Alex is waiting")
+
+
+async def test_a_gateway_that_is_away(mock_client, mick, items) -> None:
+    await mick.write("attention")
+    mock_client.deal_with.side_effect = [None]
+    away = await mick.press("Give up")
+    assert "does not answer" in away.text
+    assert "Alex is waiting" in (await mick.press("Next", on=away)).text
+    mock_client.attention.side_effect = [None]
+    assert "does not answer" in (await mick.write("attention")).text
+
+
+async def test_choosing_a_version_replaces_the_failed_download(mock_client, mick, items) -> None:
+    await mick.write("attention")
+    versions = await mick.press("Choose a version")
+    assert "replaces the failed download" in versions.text and "Next" in versions.buttons
+    assert changes(mock_client) == []
+    await mick.pick("1080p", on=versions)
+    await mick.press("Replace")
+    assert mock_client.redo.await_args.args[0] == "1"
+    assert "Alex is done with Dune" in (await mick.press("Next", on=versions)).text
+
+
+async def test_deleting_shows_the_files_first(mock_client, mick, items) -> None:
+    items.pop(0)
+    await mick.write("attention")
+    plan = await mick.press("Delete")
+    assert "cannot be undone" in plan.text and "Next" in plan.buttons
+    assert changes(mock_client) == []
+    gone = await mick.press("Delete")
+    assert changes(mock_client) == ["delete_from_library"]
+    assert gone.buttons == ["Next"]
+    assert "*Kim" in (await mick.press("Next")).text
+
+
+async def test_keeping_the_files_goes_on_as_well(mock_client, mick, items) -> None:
+    items.pop(0)
+    await mick.write("attention")
+    await mick.press("Delete")
+    assert (await mick.press("Keep it")).buttons == ["Next"]
+    assert changes(mock_client) == []
+
+
+@pytest.mark.parametrize(("position", "label"), [(0, "Choose a version"), (1, "Delete")])
+async def test_an_old_button_shows_what_is_left(mock_client, mick, items, position, label) -> None:
+    del items[:position]
+    await mick.write("attention")
+    items.pop(0)
+    after = await mick.press(label)
+    assert after.text.startswith("Already taken care of.\n**1 of")
+    mock_client.search_torrents.assert_not_awaited()
+    mock_client.library_deletion_plan.assert_not_awaited()
+
+
+async def test_whoever_may_not_delete_tells_the_admins(mock_client, mick) -> None:
+    mock_client.library_deletion_plan.side_effect = RefusedError("Only an admin can do that.")
+    mock_client.done_with.return_value = AttentionResult(text="Thank you. Sam decides.")
+    offer = await mick.write("we're done with dune")
+    assert offer.buttons[0] == DONE_WITH_LABEL and changes(mock_client) == []
+    assert (await mick.press(DONE_WITH_LABEL)).text.startswith("Thank you. Sam decides.")
+    mock_client.done_with.assert_awaited_once_with(DUNE_ITEM)
+
+
+async def test_an_admin_who_is_done_with_a_title_sees_the_plan(mock_client, mick) -> None:
+    assert "cannot be undone" in (await mick.write("done with dune")).text
+    assert changes(mock_client) == []

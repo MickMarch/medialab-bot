@@ -87,11 +87,11 @@ src/medialab_bot/
 ├── client/        OrchestratorClient as mixins: _asking (who a call is for), _base (verbs and parsing; `*_or_error` returns
 │                  the gateway's refusal), _tmdb, _titles (detail, videos, people), _discover,
 │                  _torrents (search, download, best, redo), _watchlist (follow, episodes,
-│                  seasons), _library, _jobs, _status, _settings, _people, _notices
+│                  seasons), _library, _jobs, _attention, _status, _settings, _people, _notices
 ├── schemas/       tmdb, torrents, transfers, jobs, system, downloads, actions, watchlist, errors
 ├── actions/       part (the base: client, config, NO_ANSWER_MESSAGE), titles (search and card),
 │                  people, downloads (best, versions, submit), discover, watchlist, episodes,
-│                  jobs, library, status (downloads, storage, seeding, messages, website),
+│                  jobs, attention (what needs somebody, one by one), library, status (downloads, storage, seeding, messages, website),
 │                  chat (clear the private chat);
 │                  `Actions` holds them all
 ├── cogs/          notifications (the loop that delivers waiting messages and refreshes the list)

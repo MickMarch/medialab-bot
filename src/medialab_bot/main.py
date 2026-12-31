@@ -34,7 +34,7 @@ async def _run(config: AppConfig) -> None:
                 logger.warning("VPN is not bound; torrent-downloader will refuse downloads")
             if health.needs_attention:
                 logger.warning(
-                    "%d job(s) need attention; see Jobs in the web UI", health.needs_attention
+                    "%d job(s) need attention; see Coming Up in the web UI", health.needs_attention
                 )
             if not (down.torrent_downloader and down.medialab_jellyfin):
                 logger.warning("one or more downstream workers are unreachable")

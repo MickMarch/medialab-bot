@@ -38,6 +38,8 @@ class Intent(Enum):
     JOB = auto()
     JOBS = auto()
     FAILED = auto()
+    ATTENTION = auto()
+    DONE_WITH = auto()
     FINISHED = auto()
     RETRY = auto()
     DISMISS = auto()
@@ -323,6 +325,19 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
         ),
     ),
     (
+        Intent.ATTENTION,
+        (
+            "attention",
+            "show me? what needs attention|me",
+            "needs|need my? attention",
+            "what needs my? attention",
+            "what needs me",
+            "what is waiting for me",
+            "does|is anything need|needs|waiting for? me",
+            "does anything need my? attention",
+        ),
+    ),
+    (
         Intent.FAILED,
         (
             "what failed",
@@ -332,7 +347,6 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             "did anything|something fail",
             "has anything|something failed",
             "any|the problems|errors|issues",
-            "what needs attention",
             "what is wrong|stuck|broken",
             "is anything|something wrong|stuck|broken",
         ),
@@ -592,6 +606,19 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             "delete|remove|erase {title} from my|the|our? library|jellyfin",
             "delete|remove|erase {title}",
             "get rid of {title}",
+        ),
+    ),
+    (
+        Intent.DONE_WITH,
+        (
+            "done with {title}",
+            "i|we am|are done with {title}",
+            "im|were done with {title}",
+            "i|we am|are finished with {title}",
+            "i|we do not need {title} anymore",
+            "i|we do not need {title} any more",
+            "i|we dont need {title} any more",
+            "i|we dont need {title} anymore",
         ),
     ),
     (

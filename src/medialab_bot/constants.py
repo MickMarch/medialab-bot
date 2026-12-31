@@ -51,3 +51,6 @@ FOLLOW_MARKERS = {
     FollowLevel.DOWNLOAD: "coming up",
     FollowLevel.UPDATES: UPDATES_MARKER,
 }
+
+# The gateway searches, and searches again for a lower resolution.
+BEST_DOWNLOAD_TIMEOUT_SECONDS = 180.0

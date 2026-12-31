@@ -53,6 +53,7 @@ async def test_the_examples_change_nothing_either(mock_client, mick) -> None:
 def test_the_list_of_changing_calls_is_complete(mock_client) -> None:
     """A new gateway call has to be put in one of the two groups."""
     looking_or_easy_to_undo = {
+        "attention",
         "browse_show",
         "check_follow",
         "close",

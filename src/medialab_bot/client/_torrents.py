@@ -7,13 +7,12 @@ from medialab_contracts import (
 )
 
 from medialab_bot.client._base import _BaseClient
+from medialab_bot.constants import BEST_DOWNLOAD_TIMEOUT_SECONDS
 from medialab_bot.schemas.downloads import DownloadResponse
 from medialab_bot.schemas.errors import GatewayError
 from medialab_bot.schemas.torrents import TorrentSearchResponse
 
 _DOWNLOAD_ACCEPTED = 202
-# The gateway searches, and searches again for a lower resolution.
-_BEST_TIMEOUT_SECONDS = 180.0
 
 
 class _TorrentsMixin(_BaseClient):
@@ -72,7 +71,7 @@ class _TorrentsMixin(_BaseClient):
         data = await self._post_or_error(
             f"{API_PREFIX}/download/best",
             json=request.model_dump(mode="json"),
-            timeout=_BEST_TIMEOUT_SECONDS,
+            timeout=BEST_DOWNLOAD_TIMEOUT_SECONDS,
         )
         if isinstance(data, GatewayError):
             return data
