@@ -1,4 +1,5 @@
 from medialab_bot.client._asking import RefusedError, answer_for
+from medialab_bot.client._attention import _AttentionMixin
 from medialab_bot.client._discover import _DiscoverMixin
 from medialab_bot.client._jobs import _JobsMixin
 from medialab_bot.client._library import _LibraryMixin
@@ -20,6 +21,7 @@ class OrchestratorClient(
     _TorrentsMixin,
     _StatusMixin,
     _JobsMixin,
+    _AttentionMixin,
     _DiscoverMixin,
     _WatchlistMixin,
     _LibraryMixin,

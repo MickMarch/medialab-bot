@@ -23,7 +23,8 @@ HELP_TEXT = """**Just write it.** For example:
 `keep me posted about dune`
 **Episodes** `episodes of the bear`, `what am I missing from the bear`
 **Jobs** `what's downloading`, `is dune done`, `what failed`, `retry dune`, `redo dune`
-**Library** `do I have dune`, `what movies do I have`, `delete dune`
+**Attention** `attention`: what needs you, one by one
+**Library** `do I have dune`, `what movies do I have`, `delete dune`, `done with dune`
 **Other** `how much space is left`, `stop seeding`, `messages on`, `clear chat`, `link`, `menu`
 
 After a list, `the second one` works, and after a title, `add it` or `season 2`.
@@ -78,6 +79,8 @@ class Commands:
             Intent.JOB: in_a_list(a.jobs.about),
             Intent.JOBS: plain(a.jobs.show_all),
             Intent.FAILED: lambda reply, _: a.jobs.show_all(reply, FAILED, NEEDS_ATTENTION),
+            Intent.ATTENTION: plain(a.attention.start),
+            Intent.DONE_WITH: in_a_list(a.library.done_with),
             Intent.FINISHED: lambda reply, _: a.jobs.show_all(reply, DONE),
             Intent.RETRY: in_a_list(a.jobs.retry),
             Intent.DISMISS: in_a_list(a.jobs.dismiss),

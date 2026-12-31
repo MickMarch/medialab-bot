@@ -65,9 +65,11 @@ DUNE_ITEM, BEAR_ITEM = "a" * 32, "b" * 32
 # What changes something. The level of a followed title, checking and messages are easy to undo.
 CHANGING = (
     "add_to_watchlist",
+    "deal_with",
     "decide_season",
     "delete_from_library",
     "dismiss_job",
+    "done_with",
     "download",
     "download_best",
     "follow",

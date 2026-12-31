@@ -58,7 +58,9 @@ def menu() -> MagicMock:
 def cog(bot, mock_client, door, menu) -> NotificationsCog:
     mock_client.get_pending_notices = AsyncMock(return_value=PendingNoticesResponse(notices=[]))
     mock_client.report_notice_results = AsyncMock(return_value=True)
-    return NotificationsCog(bot, mock_client, door, lambda: menu, poll_seconds=30)
+    return NotificationsCog(
+        bot, mock_client, door, lambda notice: menu if notice.show_menu else None, poll_seconds=30
+    )
 
 
 def _waiting(mock_client, *notices: PendingNotice) -> None:

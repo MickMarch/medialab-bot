@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from functools import partial
 from typing import TYPE_CHECKING
 
+import discord
 from medialab_contracts import MediaType
 
 from medialab_bot.constants import COMING_UP
@@ -64,12 +65,13 @@ def _menu_choices(actions: "Actions") -> list[Choice]:
                 [
                     ("Latest", jobs.show_all),
                     ("Downloading", lambda reply: jobs.show_all(reply, "DOWNLOADING")),
-                    ("Need attention", lambda reply: jobs.show_all(reply, "NEEDS_ATTENTION")),
+                    ("Need attention", actions.attention.start),
                     ("Failed", lambda reply: jobs.show_all(reply, "FAILED")),
                     ("Done", lambda reply: jobs.show_all(reply, "DONE")),
                 ],
             ),
         ),
+        ("Needs attention", actions.attention.start),
         ("Storage", actions.status.storage),
         ("Stop seeding", actions.status.stop_seeding),
         (
@@ -97,6 +99,22 @@ class MenuView(PrivateView):
                     row=position // _BUTTONS_PER_ROW,
                 )
             )
+
+
+class AttentionView(PrivateView):
+    """Under a message about something that needs an admin. Like the menu, it works
+    for good."""
+
+    def __init__(self, actions: "Actions", *, timeout: float | None = VIEW_TIMEOUT_SECONDS) -> None:
+        super().__init__(timeout=timeout)
+        self.add_item(
+            ActButton(
+                "Show me",
+                actions.attention.start,
+                custom_id="attention:show",
+                style=discord.ButtonStyle.primary,
+            )
+        )
 
 
 class OpenMenuButton(ActButton):

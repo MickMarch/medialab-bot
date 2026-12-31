@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `attention` goes through everything that needs you, one by one, with a button for everything that can be done, and Skip and Stop. A message about something that needs an admin has a "Show me" button that leads there (MickMarch/medialab#263).
+- `done with dune`: an admin sees what would be deleted, anyone else can tell the admins that a title is not needed anymore (MickMarch/medialab#263).
+
 ## [2.30.0] - 2026-12-30
 
 ### Added

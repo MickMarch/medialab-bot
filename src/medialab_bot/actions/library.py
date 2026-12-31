@@ -16,6 +16,7 @@ from medialab_contracts import (
 )
 
 from medialab_bot.actions.part import NO_ANSWER_MESSAGE, Part
+from medialab_bot.client import RefusedError
 from medialab_bot.constants import COMING_UP
 from medialab_bot.embeds import title_embed, title_list_embed
 from medialab_bot.format import as_text, format_size, shorten
@@ -28,6 +29,8 @@ NOT_IN_LIBRARY_TEXT = "**{name}** is not in the library."
 NOTHING_OF_THAT_MESSAGE = "There is nothing of that to delete."
 NOTHING_DELETED_MESSAGE = "Nothing was deleted."
 CONFIRM_TIMEOUT_SECONDS = 60.0
+DONE_WITH_LABEL = "We're done with this"
+_TELL_ADMIN_TEXT = "If nobody needs the title anymore, tell them."
 _EMPTY = "The library is empty."
 _WHAT_TO_DELETE = "Delete what of **{name}**? You see exactly what goes before anything happens."
 _MAX_LISTED_FILES = 15
@@ -320,7 +323,16 @@ class LibraryActions(Part):
 
     async def _plan(self, reply: Reply, *, selection: LibrarySelection) -> None:
         """What would go, with the red button. Nothing is deleted here."""
-        plan = await self._client.library_deletion_plan(selection)
+        try:
+            plan = await self._client.library_deletion_plan(selection)
+        except RefusedError as refused:
+            # Whoever may not delete tells an admin instead, about the whole title.
+            tell = partial(self._done_with, item_id=selection.item_id)
+            await reply.say(
+                f"{refused} {_TELL_ADMIN_TEXT}",
+                view=ActView(ActButton(DONE_WITH_LABEL, tell, once=True)),
+            )
+            return
         if plan is None:
             await reply.say(NO_ANSWER_MESSAGE)
             return
@@ -351,6 +363,33 @@ class LibraryActions(Part):
             )
         buttons.append(ActButton("Keep it", self._keep, once=True))
         await reply.say(plan_text(plan), view=ActView(*buttons, timeout=CONFIRM_TIMEOUT_SECONDS))
+
+    async def plan(self, reply: Reply, selection: LibrarySelection) -> None:
+        await self._plan(reply, selection=selection)
+
+    async def done_with(self, reply: Reply, wanted: Wanted) -> None:
+        """A title that is not needed anymore, always as a whole."""
+        titles = await self._titles(reply)
+        if titles is None:
+            return
+        await self._actions.titles.find_among(
+            reply,
+            wanted,
+            titles,
+            from_library,
+            lambda reply, item: self.plan(reply, LibrarySelection(item_id=item.item_id)),
+            nothing=NOT_IN_LIBRARY_TEXT,
+            details=_details,
+        )
+
+    async def _done_with(self, reply: Reply, *, item_id: str) -> None:
+        """Only a button leads here."""
+        result = await self._client.done_with(item_id)
+        if result is None:
+            await reply.say(NO_ANSWER_MESSAGE)
+        else:
+            detail = result.detail if isinstance(result, GatewayError) else result.text
+            await reply.say(as_text(detail))
 
     @staticmethod
     async def _keep(reply: Reply) -> None:

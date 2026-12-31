@@ -4,6 +4,7 @@ import logging
 
 import discord
 from discord.ext import commands
+from medialab_contracts import PendingNotice
 
 from medialab_bot.actions import Actions
 from medialab_bot.brush_off import BrushOff
@@ -15,7 +16,7 @@ from medialab_bot.conversation import Conversation
 from medialab_bot.door import Door
 from medialab_bot.memory import Memory
 from medialab_bot.tally import Tally
-from medialab_bot.views.menu import MenuView, OpenMenuView
+from medialab_bot.views.menu import AttentionView, MenuView, OpenMenuView
 
 logger = logging.getLogger(__name__)
 
@@ -41,16 +42,23 @@ class MedialabBot(commands.Bot):
         # Known by their ids, so the menu in an old message works after a restart.
         self.add_view(MenuView(self.actions, timeout=None))
         self.add_view(OpenMenuView(self.actions))
+        self.add_view(AttentionView(self.actions, timeout=None))
         await self.add_cog(
             NotificationsCog(
                 self,
                 self._client,
                 self.door,
-                lambda: MenuView(self.actions),
+                self._view_of,
                 self._config.notice_poll_seconds,
             )
         )
         await self._remove_commands()
+
+    def _view_of(self, notice: PendingNotice) -> discord.ui.View | None:
+        """The buttons under a message that the gateway sends."""
+        if notice.show_attention:
+            return AttentionView(self.actions)
+        return MenuView(self.actions) if notice.show_menu else None
 
     async def _remove_commands(self) -> None:
         """Discord lists registered commands to everyone who shares a server
