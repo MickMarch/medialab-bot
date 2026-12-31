@@ -47,6 +47,7 @@ def _title(item: AttentionItem) -> Title | None:
         tmdb_id=item.tmdb_id or None,
         title=item.title,
         year=item.year,
+        country=item.country,
         season=item.season,
         episode=item.episode,
     )

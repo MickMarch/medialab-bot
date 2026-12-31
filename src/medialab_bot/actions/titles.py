@@ -307,6 +307,7 @@ class TitleActions(Part):
             title,
             title=detail.title,
             year=detail.year,
+            country=detail.country,
             overview=detail.overview,
             poster_path=detail.poster_path,
             rating=detail.vote_average,

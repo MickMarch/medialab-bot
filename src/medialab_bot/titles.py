@@ -45,6 +45,8 @@ class Title:
     resolution: str | None = None
     start: FollowStart | None = None
     """Where downloading automatically is to begin."""
+    country: str | None = None
+    """Only for a show that shares its name with another."""
     typed: str | None = None
     """What was written to find it, searched as well: release names can differ
     from the name TMDB has."""
@@ -73,7 +75,7 @@ class Title:
 
     @property
     def name_without_scope(self) -> str:
-        return display_title(self.title, self.year)
+        return display_title(self.title, self.year, self.country)
 
     def covers(self, season: int | None, episode: int | None) -> bool:
         """Whether this holds, or is part of, that season or episode. No season
@@ -147,6 +149,7 @@ def from_search(result: TmdbSearchResult, typed: str | None = None) -> Title | N
         poster_path=result.poster_path,
         rating=result.vote_average,
         in_library=result.in_library,
+        country=result.country,
         marker=follow_marker(result.follow_level) if result.on_watchlist else None,
         typed=typed,
     )
@@ -161,6 +164,7 @@ def from_listing(item: DiscoverItem | PersonCredit) -> Title:
         overview=item.overview,
         poster_path=item.poster_path,
         rating=item.vote_average,
+        country=item.country if isinstance(item, DiscoverItem) else None,
         in_library=item.in_library,
         marker=follow_marker(item.follow_level) if item.on_watchlist else None,
     )
@@ -192,6 +196,7 @@ def from_followed(entry: FollowedTitle) -> Title:
         title=entry.title,
         year=entry.year,
         poster_path=entry.poster_path,
+        country=entry.country,
         marker=follow_marker(entry.level),
     )
 

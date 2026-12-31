@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A show that shares its name with another has its country beside the year (MickMarch/medialab#274).
+
 ## [2.33.0] - 2026-12-31
 
 ### Added

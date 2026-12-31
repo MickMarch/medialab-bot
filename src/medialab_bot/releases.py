@@ -95,7 +95,8 @@ def showtimes_url(title: str) -> str:
 
 def _line(title: FollowedTitle, text: str, scope: str = "") -> str:
     """``**Severance** (show), season 3 - starts 14 May``."""
-    return f"**{as_text(title.title)}** ({title.media_type.value}){scope} - {text}"
+    kind = " ".join(part for part in (title.country, title.media_type.value) if part)
+    return f"**{as_text(title.title)}** ({kind}){scope} - {text}"
 
 
 def _home_text(movie: MovieInCinemas) -> str:
