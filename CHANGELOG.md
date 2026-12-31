@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.30.0] - 2026-12-30
+
 ### Added
 
 - Every call says who wrote or pressed, so the gateway can tell admins and general users apart; what is not allowed is answered in plain words (MickMarch/medialab#262).
