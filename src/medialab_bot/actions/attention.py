@@ -27,7 +27,14 @@ _SKIPPED_TEXT = "You skipped {count}; write `attention` to see {them} again."
 _TAKEN_CARE_OF = "Already taken care of."
 _BUSY_MESSAGE = "One moment..."
 _REPLACES_NOTE = "\n**What you pick replaces the failed download.**"
-_FINAL = frozenset({AttentionAction.GIVE_UP, AttentionAction.DECLINE, AttentionAction.DELETE})
+_FINAL = frozenset(
+    {
+        AttentionAction.GIVE_UP,
+        AttentionAction.DECLINE,
+        AttentionAction.DELETE,
+        AttentionAction.WRONG_SHOW,
+    }
+)
 
 type _Seen = frozenset[str]
 

@@ -21,6 +21,7 @@ NEEDS_ATTENTION = "NEEDS_ATTENTION"
 _DELETED = "DELETED"
 _FLAGGED = frozenset({FAILED, NEEDS_ATTENTION})
 _TORRENT_GONE = "TORRENT_GONE"
+_MAY_BE_WRONG = "MAY_BE_WRONG"
 
 NO_JOBS_MESSAGE = "No downloads like that."
 _NO_JOB_TEXT = "medialab has no download of **{name}**."
@@ -47,7 +48,9 @@ def is_redoable(job: JobView) -> bool:
 
 
 def is_retryable(job: JobView) -> bool:
-    return is_flagged(job) and not is_redoable(job)
+    """One that may be another show is answered in ``attention`` instead."""
+    is_held = job.attention_cause == _MAY_BE_WRONG
+    return is_flagged(job) and not is_redoable(job) and not is_held
 
 
 def _details(job: JobView) -> str:
