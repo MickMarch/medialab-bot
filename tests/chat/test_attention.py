@@ -94,7 +94,9 @@ async def test_a_refused_press_says_why_and_shows_what_is_left(mock_client, mick
 async def test_a_gateway_that_is_away(mock_client, mick, items) -> None:
     await mick.write("attention")
     mock_client.deal_with.side_effect = [None]
-    assert "does not answer" in (await mick.press("Give up")).text
+    away = await mick.press("Give up")
+    assert "does not answer" in away.text
+    assert "Alex is waiting" in (await mick.press("Next", on=away)).text
     mock_client.attention.side_effect = [None]
     assert "does not answer" in (await mick.write("attention")).text
 
@@ -116,8 +118,29 @@ async def test_deleting_shows_the_files_first(mock_client, mick, items) -> None:
     plan = await mick.press("Delete")
     assert "cannot be undone" in plan.text and "Next" in plan.buttons
     assert changes(mock_client) == []
-    await mick.press("Delete")
+    gone = await mick.press("Delete")
     assert changes(mock_client) == ["delete_from_library"]
+    assert gone.buttons == ["Next"]
+    assert "*Kim" in (await mick.press("Next")).text
+
+
+async def test_keeping_the_files_goes_on_as_well(mock_client, mick, items) -> None:
+    items.pop(0)
+    await mick.write("attention")
+    await mick.press("Delete")
+    assert (await mick.press("Keep it")).buttons == ["Next"]
+    assert changes(mock_client) == []
+
+
+@pytest.mark.parametrize(("position", "label"), [(0, "Choose a version"), (1, "Delete")])
+async def test_an_old_button_shows_what_is_left(mock_client, mick, items, position, label) -> None:
+    del items[:position]
+    await mick.write("attention")
+    items.pop(0)
+    after = await mick.press(label)
+    assert after.text.startswith("Already taken care of.\n**1 of")
+    mock_client.search_torrents.assert_not_awaited()
+    mock_client.library_deletion_plan.assert_not_awaited()
 
 
 async def test_whoever_may_not_delete_tells_the_admins(mock_client, mick) -> None:

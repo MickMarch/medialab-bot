@@ -1,10 +1,12 @@
 """What needs somebody, one item after the other. The gateway words each item and
 says what can be done about it."""
 
+from collections.abc import Callable
 from functools import partial
 
 import discord
 from medialab_contracts import (
+    ATTENTION_CHOICES,
     AttentionAction,
     AttentionItem,
     AttentionKind,
@@ -22,6 +24,7 @@ NOTHING_MESSAGE = "Nothing needs you right now."
 STOPPED_MESSAGE = "Okay. Write `attention` to go on."
 _THAT_WAS_ALL = "That was everything."
 _SKIPPED_TEXT = "You skipped {count}; write `attention` to see {them} again."
+_TAKEN_CARE_OF = "Already taken care of."
 _BUSY_MESSAGE = "One moment..."
 _REPLACES_NOTE = "\n**What you pick replaces the failed download.**"
 _FINAL = frozenset({AttentionAction.GIVE_UP, AttentionAction.DECLINE, AttentionAction.DELETE})
@@ -98,19 +101,25 @@ class AttentionActions(Part):
         """Only a button leads here."""
         dealt_with = seen | {item.id}
         title = _title(item)
+        if action in ATTENTION_CHOICES and not await self._is_open(item, action):
+            await self._next(reply, seen=seen, skipped=skipped, before=_TAKEN_CARE_OF)
+            return
         if action is AttentionAction.CHOOSE_VERSION and title is not None:
-            self._offer_next(reply, dealt_with, skipped)
+            reply.search_instead(self._next_button(dealt_with, skipped))
             await self._actions.downloads.versions(
                 reply, title, redo_job_id=item.job_id, note=_REPLACES_NOTE if item.job_id else ""
             )
             return
         if action is AttentionAction.DELETE and item.item_id is not None:
-            self._offer_next(reply, dealt_with, skipped)
-            await self._actions.library.plan(reply, LibrarySelection(item_id=item.item_id))
+            go_on = self._next_button(dealt_with, skipped)
+            selection = LibrarySelection(item_id=item.item_id)
+            await self._actions.library.plan(reply, selection, then=go_on)
             return
         await reply.busy(_BUSY_MESSAGE)
         result = await self._client.deal_with(item.id, action)
         if result is None:
+            # It may have worked: whatever is still open is shown again.
+            reply.search_instead(self._next_button(seen, skipped))
             await reply.say(NO_ANSWER_MESSAGE)
         elif isinstance(result, GatewayError):
             # It is shown again if it is still there.
@@ -118,9 +127,14 @@ class AttentionActions(Part):
         else:
             await self._next(reply, seen=dealt_with, skipped=skipped, before=as_text(result.text))
 
-    def _offer_next(self, reply: Reply, seen: _Seen, skipped: int) -> None:
+    async def _is_open(self, item: AttentionItem, action: AttentionAction) -> bool:
+        """The button can be old. Without an answer the gateway refuses it later."""
+        items = await self._client.attention()
+        return items is None or any(i.id == item.id and action in i.actions for i in items)
+
+    def _next_button(self, seen: _Seen, skipped: int) -> Callable[[], discord.ui.Item]:
         go_on = partial(self._next, seen=seen, skipped=skipped)
-        reply.search_instead(lambda: ActButton("Next", go_on))
+        return lambda: ActButton("Next", go_on)
 
     @staticmethod
     async def _stop(reply: Reply) -> None:

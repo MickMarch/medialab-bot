@@ -62,6 +62,7 @@ WITH_TITLE = [
     ("we're done with the bear", I.DONE_WITH, "the bear"),
     ("I'm done with dune", I.DONE_WITH, "dune"),
     ("we don't need dune anymore", I.DONE_WITH, "dune"),
+    ("I don't need the bear any more", I.DONE_WITH, "the bear"),
     ("dismiss dune", I.DISMISS, "dune"),
     ("redo dune", I.REDO, "dune"),
     ("do I have dune", I.OWNED, "dune"),

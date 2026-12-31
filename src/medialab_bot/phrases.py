@@ -616,6 +616,8 @@ PHRASES: tuple[tuple[Intent, tuple[str, ...]], ...] = (
             "im|were done with {title}",
             "i|we am|are finished with {title}",
             "i|we do not need {title} anymore",
+            "i|we do not need {title} any more",
+            "i|we dont need {title} any more",
             "i|we dont need {title} anymore",
         ),
     ),

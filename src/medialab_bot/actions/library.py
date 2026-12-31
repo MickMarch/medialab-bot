@@ -1,6 +1,6 @@
 """What is in Jellyfin, and deleting from it: a title, a season, an episode or a file."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import PureWindowsPath
@@ -23,7 +23,7 @@ from medialab_bot.format import as_text, format_size, shorten
 from medialab_bot.phrases import Wanted
 from medialab_bot.schemas.errors import GatewayError
 from medialab_bot.titles import Title, from_library
-from medialab_bot.views.base import ActButton, ActView, Option, Reply
+from medialab_bot.views.base import Act, ActButton, ActView, Option, Reply
 
 NOT_IN_LIBRARY_TEXT = "**{name}** is not in the library."
 NOTHING_OF_THAT_MESSAGE = "There is nothing of that to delete."
@@ -86,6 +86,20 @@ def plan_text(plan: LibraryDeletionPlan) -> str:
     if plan.following:
         lines.append("What you delete is not added again by itself.")
     return "\n".join(lines)
+
+
+type Then = Callable[[], discord.ui.Item]
+
+
+def _with(then: Then | None, act: Act) -> Act:
+    if then is None:
+        return act
+
+    async def act_then(reply: Reply) -> None:
+        reply.search_instead(then)
+        await act(reply)
+
+    return act_then
 
 
 class LibraryActions(Part):
@@ -321,8 +335,11 @@ class LibraryActions(Part):
                 return
         await self._plan(reply, selection=selection)
 
-    async def _plan(self, reply: Reply, *, selection: LibrarySelection) -> None:
-        """What would go, with the red button. Nothing is deleted here."""
+    async def _plan(
+        self, reply: Reply, *, selection: LibrarySelection, then: Then | None = None
+    ) -> None:
+        """What would go, with the red button. Nothing is deleted here. ``then`` makes
+        a button that goes under whatever becomes of it."""
         try:
             plan = await self._client.library_deletion_plan(selection)
         except RefusedError as refused:
@@ -345,7 +362,7 @@ class LibraryActions(Part):
         buttons = [
             ActButton(
                 "Delete",
-                partial(self._delete, plan=plan, stop_following=False),
+                _with(then, partial(self._delete, plan=plan, stop_following=False)),
                 once=True,
                 style=discord.ButtonStyle.danger,
             )
@@ -356,19 +373,26 @@ class LibraryActions(Part):
                     "Delete, and stop adding new episodes"
                     if plan.media_type is MediaType.SHOW
                     else f"Delete, and remove from {COMING_UP}",
-                    partial(self._delete, plan=plan, stop_following=True),
+                    _with(then, partial(self._delete, plan=plan, stop_following=True)),
                     once=True,
                     style=discord.ButtonStyle.danger,
                 )
             )
-        buttons.append(ActButton("Keep it", self._keep, once=True))
+        buttons.append(ActButton("Keep it", _with(then, self._keep), once=True))
         await reply.say(plan_text(plan), view=ActView(*buttons, timeout=CONFIRM_TIMEOUT_SECONDS))
 
-    async def plan(self, reply: Reply, selection: LibrarySelection) -> None:
-        await self._plan(reply, selection=selection)
+    async def plan(
+        self, reply: Reply, selection: LibrarySelection, *, then: Then | None = None
+    ) -> None:
+        if then is not None:
+            reply.search_instead(then)
+        await self._plan(reply, selection=selection, then=then)
 
     async def done_with(self, reply: Reply, wanted: Wanted) -> None:
-        """A title that is not needed anymore, always as a whole."""
+        """A title that is not needed anymore, as a whole unless a part was named."""
+        if wanted.season is not None:
+            await self.delete(reply, wanted)
+            return
         titles = await self._titles(reply)
         if titles is None:
             return
