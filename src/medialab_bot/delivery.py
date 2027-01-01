@@ -20,6 +20,8 @@ _REFUSED_FOR_GOOD = {
     _NO_SHARED_SERVER: "This person no longer shares a server with the bot.",
 }
 _BAD_REQUEST = 400
+_DELETE_SECONDS = 5.0
+"""Until the new message is reported, a restart would send it again."""
 
 
 async def send_private(
@@ -85,7 +87,8 @@ async def _delete_earlier(message: discord.Message, earlier_id: str) -> None:
     """The new one is there either way; at worst the chat keeps both."""
     private = cast(discord.DMChannel, message.channel)
     try:
-        await private.get_partial_message(int(earlier_id)).delete()
+        async with asyncio.timeout(_DELETE_SECONDS):
+            await private.get_partial_message(int(earlier_id)).delete()
     except Exception as error:  # noqa: BLE001 - the message was sent, which must be reported
         logger.warning("Earlier message not deleted: %s", _transient_reason(error))
 
