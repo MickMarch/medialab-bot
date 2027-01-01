@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import aiohttp
 import discord
@@ -76,7 +76,18 @@ async def deliver(
         reason = _transient_reason(error)
         logger.warning("Message %d not sent, will try again: %s", notice.id, reason)
         return NoticeResult(id=notice.id, outcome=NoticeOutcome.RETRY, error=reason)
+    if notice.replaces:
+        await _delete_earlier(message, notice.replaces)
     return NoticeResult(id=notice.id, outcome=NoticeOutcome.SENT, message_id=str(message.id))
+
+
+async def _delete_earlier(message: discord.Message, earlier_id: str) -> None:
+    """The new one is there either way; at worst the chat keeps both."""
+    private = cast(discord.DMChannel, message.channel)
+    try:
+        await private.get_partial_message(int(earlier_id)).delete()
+    except Exception as error:  # noqa: BLE001 - the message was sent, which must be reported
+        logger.warning("Earlier message not deleted: %s", _transient_reason(error))
 
 
 def _transient_reason(error: Exception) -> str:
