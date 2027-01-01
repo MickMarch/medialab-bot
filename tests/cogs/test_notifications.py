@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
@@ -164,3 +165,33 @@ async def test_a_hello_brings_the_menu(cog, mock_client, user, menu):
     first, second = user.send.await_args_list
     assert first.kwargs["view"] is menu
     assert "view" not in second.kwargs
+
+
+@pytest.mark.parametrize("error", [None, _http_error(discord.NotFound, 404), OSError("away")])
+async def test_a_message_takes_the_place_of_the_earlier_one(cog, mock_client, user, error):
+    steps: list[str] = []
+    sent = user.send.return_value
+    earlier = MagicMock(delete=AsyncMock(side_effect=error or (lambda: steps.append("deleted"))))
+    sent.channel.get_partial_message = MagicMock(return_value=earlier)
+    user.send.side_effect = lambda *_, **__: steps.append("sent") or sent
+    _waiting(mock_client, _notice(1).model_copy(update={"replaces": "55"}))
+    await cog.deliver_waiting()
+    sent.channel.get_partial_message.assert_called_once_with(55)
+    assert steps == (["sent"] if error else ["sent", "deleted"])
+    assert _reported(mock_client) == [(1, NoticeOutcome.SENT)]
+
+
+async def test_a_deletion_that_hangs_does_not_hold_up_the_report(cog, mock_client, user, mocker):
+    mocker.patch("medialab_bot.delivery._DELETE_SECONDS", 0.01)
+    earlier = MagicMock(delete=AsyncMock(side_effect=asyncio.Event().wait))
+    user.send.return_value.channel.get_partial_message = MagicMock(return_value=earlier)
+    _waiting(mock_client, _notice(1).model_copy(update={"replaces": "55"}))
+    await cog.deliver_waiting()
+    assert _reported(mock_client) == [(1, NoticeOutcome.SENT)]
+
+
+async def test_what_was_not_sent_leaves_the_earlier_one(cog, mock_client, user):
+    user.send.side_effect = OSError("away")
+    _waiting(mock_client, _notice(1).model_copy(update={"replaces": "55"}))
+    await cog.deliver_waiting()
+    user.send.return_value.channel.get_partial_message.assert_not_called()

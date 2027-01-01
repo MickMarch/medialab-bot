@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A message that says more than an earlier one takes its place, such as the next episode of a season (MickMarch/medialab#299).
+
 ## [2.35.0] - 2026-12-31
 
 ### Added
