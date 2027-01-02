@@ -6,10 +6,14 @@ import httpx
 import pytest
 from medialab_contracts import (
     PERSON_HEADER,
+    AttentionAction,
+    AttentionResult,
     BotPersonSeenRequest,
     FollowRequest,
     FollowStart,
     MediaType,
+    OptionsSearchRequest,
+    SearchOption,
 )
 
 from medialab_bot.client import OrchestratorClient, RefusedError, answer_for
@@ -130,3 +134,17 @@ async def test_a_wrong_api_key_is_no_refusal_of_the_person(client, gateway) -> N
     assert await client.list_jobs() is None
     gateway.answer = httpx.Response(403, json=["odd"])
     assert await client.list_jobs() is None
+
+
+async def test_what_goes_on_by_itself_is_accepted(gateway, client):
+    request = OptionsSearchRequest(item_ids=["job-1"], options=[SearchOption.LOWER_QUALITY])
+    title = (MediaType.SHOW, 7)
+    gateway.answer = httpx.Response(202, json={"text": "Started for 1."})
+    for answer in (
+        await client.deal_with_several(*title, ["job-1"], AttentionAction.GIVE_UP),
+        await client.search_with_options(*title, request),
+        await client.accept_found(*title),
+    ):
+        assert answer == AttentionResult(text="Started for 1.")
+    gateway.answer = httpx.Response(200, json={"text": "Nothing was changed."})
+    assert (await client.forget_search(*title)).text == "Nothing was changed."

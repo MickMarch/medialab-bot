@@ -5,8 +5,12 @@ from medialab_contracts import (
     AttentionAction,
     AttentionItem,
     AttentionKind,
+    AttentionResponse,
     AttentionResult,
+    FoundCopy,
     MediaType,
+    OptionsSearch,
+    SearchOption,
     StuckReason,
 )
 
@@ -47,7 +51,7 @@ PERSON = AttentionItem(
 def items(mock_client):
     """What needs somebody; an item that was dealt with is gone."""
     left = [STUCK, DONE, PERSON]
-    mock_client.attention.side_effect = lambda: list(left)
+    mock_client.attention.side_effect = lambda: AttentionResponse(items=list(left))
 
     async def deal(item_id, action):
         left[:] = [item for item in left if item.id != item_id]
@@ -241,6 +245,74 @@ async def test_only_those_that_offer_it(mock_client, mick, several) -> None:
     assert first.buttons[:3] == ["Try another copy (2)", "Keep waiting (2)", "Give up (all)"]
     await mick.press("Keep waiting (2)")
     assert mock_client.deal_with_several.await_args.args[2] == ["job-e1", "job-e2"]
+    # The one that did not offer it is still asked about.
+    assert mick.last.text.endswith("**2 of 2** - Stick S6 E3 is stuck.")
+
+
+async def test_what_arrived_is_not_thrown_away_by_one_tap(mock_client, mick, several) -> None:
+    several[:] = [item.model_copy(update={"progress": 0.4}) for item in _episodes(1, 2)]
+    await mick.write("attention")
+    asked = await mick.press("Try another copy (all)")
+    assert "What arrived of them so far is deleted" in asked.text
+    mock_client.deal_with_several.assert_not_awaited()
+    await mick.press("Try another copy (2)")
+    mock_client.deal_with_several.assert_awaited_once()
+
+
+async def test_two_copies_of_a_movie_have_no_codes(mock_client, mick, several) -> None:
+    copies = [STUCK.model_copy(update={"id": f"job-{n}"}) for n in "ab"]
+    several[:] = [c.model_copy(update={"reason": StuckReason.NOBODY_SHARES}) for c in copies]
+    first = await mick.write("attention")
+    assert first.text == "**1 of 1** - Dune: Nobody shares these, 2 downloads."
+
+
+def _search(**more) -> OptionsSearch:
+    asked = {"options": [SearchOption.LOWER_QUALITY], "total": 2, "text": "Found for 1 of 2"}
+    return OptionsSearch(media_type=MediaType.SHOW, tmdb_id=7, title="Stick", **{**asked, **more})
+
+
+async def test_only_an_admin_gets_other_options(mock_client, mick, several) -> None:
+    assert "Other options" not in (await mick.write("attention")).buttons
+
+
+async def test_searching_with_other_options(mock_client, mick, several) -> None:
+    several[:] = _episodes(1, 2)
+    mock_client.attention.side_effect = lambda: AttentionResponse(
+        items=list(several), can_search=True
+    )
+    mock_client.search_with_options.return_value = AttentionResult(text="The search has started.")
+    await mick.write("attention")
+    asked = await mick.press("Other options")
+    assert "Search again for 2 of Stick" in asked.text
+    mock_client.search_with_options.assert_not_awaited()
+    after = await mick.press("Lower quality")
+    request = mock_client.search_with_options.await_args.args[2]
+    assert (request.item_ids, request.options) == (
+        ["job-e1", "job-e2"],
+        [SearchOption.LOWER_QUALITY],
+    )
+    assert after.text.startswith("The search has started. Write `attention` in a few minutes")
+
+
+async def test_what_was_found_comes_first(mock_client, mick, several) -> None:
+    found = [FoundCopy(season=6, episode=1, release_name="x")]
+    searches = [_search(), _search(is_running=False, found=found, details="1 GB.")]
+    mock_client.attention.side_effect = lambda: AttentionResponse(
+        items=list(several), can_search=True, search=searches[0]
+    )
+    mock_client.accept_found.return_value = AttentionResult(text="Started for 1.")
+    mock_client.forget_search.return_value = AttentionResult(text="Nothing was changed.")
+    running = await mick.write("attention")
+    assert running.buttons[:2] == ["End the search", "Next"]
+    assert (await mick.press("Next")).text.startswith("**1 of 2**")
+    searches.pop(0)
+    over = await mick.write("attention")
+    assert over.text == "Stick: Found for 1 of 2. 1 GB."
+    await mick.press("Get it")
+    mock_client.accept_found.assert_awaited_once_with(MediaType.SHOW, 7)
+    await mick.write("attention")
+    await mick.press("End the search")
+    mock_client.forget_search.assert_awaited_once_with(MediaType.SHOW, 7)
 
 
 async def test_a_refused_or_lost_answer_for_all(mock_client, mick, several) -> None:

@@ -664,8 +664,8 @@ dev = [
 
 [[package]]
 name = "medialab-contracts"
-version = "2.24.1.dev2+g4ebc09dc5"
-source = { git = "https://github.com/MickMarch/medialab-contracts?branch=feat%2Fgroup-answers#4ebc09dc591a7a1a35d6e18ce268dca4c1d5498b" }
+version = "2.24.1.dev5+g834f25b07"
+source = { git = "https://github.com/MickMarch/medialab-contracts?branch=feat%2Fgroup-answers#834f25b07f535ce9a883a98afeb5acacce40fb81" }
 dependencies = [
     { name = "pydantic" },
 ]
