@@ -648,7 +648,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.1" },
     { name = "discord-py", specifier = ">=2.4" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "medialab-contracts", git = "https://github.com/MickMarch/medialab-contracts?branch=feat%2Fgroup-answers" },
+    { name = "medialab-contracts", git = "https://github.com/MickMarch/medialab-contracts?tag=v2.25.0" },
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pydantic-settings", specifier = ">=2.14.2" },
 ]
@@ -664,8 +664,8 @@ dev = [
 
 [[package]]
 name = "medialab-contracts"
-version = "2.24.1.dev6+g07fd4a183"
-source = { git = "https://github.com/MickMarch/medialab-contracts?branch=feat%2Fgroup-answers#07fd4a1837ca9754ed9b9791ba9f62ec038528a3" }
+version = "2.25.0"
+source = { git = "https://github.com/MickMarch/medialab-contracts?tag=v2.25.0#55a9d7349e9334f45a511755205bb33cd7c6202f" }
 dependencies = [
     { name = "pydantic" },
 ]
