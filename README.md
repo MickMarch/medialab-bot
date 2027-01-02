@@ -69,7 +69,7 @@ the command words do not matter; a title goes to TMDB as it is written.
 | Coming Up | `coming up`, `upcoming`, `keep adding the bear`, `add the bear from season 3`, `keep me posted about dune`, `check the bear now`, `stop adding the bear` (the older `follow dune`, `updates only for the bear`, `stop following the bear`, `add dune to auto download`, `pause the bear`, `resume` and `my watchlist` work too) |
 | Episodes | `episodes of the bear`, `what am I missing from the bear` |
 | Jobs | `what's downloading`, `is dune done`, `what failed`, `retry dune`, `dismiss dune`, `redo dune` |
-| Attention | `attention`, `what needs attention`: what needs you, one by one, with a button for everything that can be done |
+| Attention | `attention`, `what needs attention`: what needs you, one after the other, with a button for everything that can be done. Episodes of a show that are stuck for the same reason come together, with one answer for all |
 | Library | `do I have dune`, `what movies do I have`, `delete dune`, `delete the bear season 1`, `done with dune` |
 | The rest | `how much space is left`, `stop seeding`, `messages on`, `clear chat`, `link`, `menu`, `help`, `cancel` |
 

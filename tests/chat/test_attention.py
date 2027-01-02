@@ -7,6 +7,7 @@ from medialab_contracts import (
     AttentionKind,
     AttentionResult,
     MediaType,
+    StuckReason,
 )
 
 from medialab_bot.actions.attention import NOTHING_MESSAGE, STOPPED_MESSAGE
@@ -164,3 +165,90 @@ async def test_a_download_that_may_be_another_show(mock_client, mick, items) -> 
     assert first.buttons[:2] == ["It's the right one", "Wrong show"]
     await mick.press("Wrong show")
     mock_client.deal_with.assert_awaited_once_with("job-1", A.WRONG_SHOW)
+
+
+def _episodes(*numbers: int, actions=(A.TRY_ANOTHER, A.KEEP_WAITING, A.GIVE_UP)):
+    return [
+        AttentionItem(
+            id=f"job-e{n}",
+            kind=AttentionKind.STUCK_DOWNLOAD,
+            media_type=MediaType.SHOW,
+            tmdb_id=7,
+            title="Stick",
+            season=6,
+            episode=n,
+            reason=StuckReason.NOBODY_SHARES,
+            text=f"Stick S6 E{n} is stuck.",
+            actions=list(actions),
+        )
+        for n in numbers
+    ]
+
+
+@pytest.fixture
+def several(mock_client, items):
+    items[:] = [*_episodes(*range(1, 13)), DONE]
+    mock_client.deal_with_several.return_value = AttentionResult(text="Working on 12.")
+    return items
+
+
+async def test_the_same_problem_is_one_message(mock_client, mick, several) -> None:
+    first = await mick.write("attention")
+    assert first.text.startswith("**1 of 2** - Stick: Nobody shares these, 12 downloads. S6 E1,")
+    assert first.text.endswith("S6 E10 and 2 more")
+    assert first.buttons[:6] == [
+        "Try another copy (all)",
+        "Keep waiting (all)",
+        "Give up (all)",
+        "One by one",
+        "Skip",
+        "Stop",
+    ]
+    after = await mick.press("Try another copy (all)")
+    mock_client.deal_with_several.assert_awaited_once_with(
+        MediaType.SHOW, 7, [f"job-e{n}" for n in range(1, 13)], A.TRY_ANOTHER
+    )
+    # They are still on the list for as long as it is carried out.
+    assert after.text.startswith("Working on 12. It goes on by itself.")
+    assert "**2 of 2** - Alex is done with Dune" in after.text
+
+
+async def test_giving_up_on_all_is_asked_first(mock_client, mick, several) -> None:
+    await mick.write("attention")
+    asked = await mick.press("Give up (all)")
+    assert "Give up on 12 downloads of Stick?" in asked.text
+    mock_client.deal_with_several.assert_not_awaited()
+    assert "**1 of 2**" in (await mick.press("Back")).text
+    await mick.press("Give up (all)")
+    await mick.press("Give up (12)")
+    assert mock_client.deal_with_several.await_args.args[3] is A.GIVE_UP
+
+
+async def test_one_by_one_after_all(mock_client, mick, several) -> None:
+    several[:] = [*_episodes(1, 2), DONE]
+    await mick.write("attention")
+    first = await mick.press("One by one")
+    assert first.text == "**1 of 3** - Stick S6 E1 is stuck."
+    second = await mick.press("Keep waiting")
+    mock_client.deal_with.assert_awaited_once_with("job-e1", A.KEEP_WAITING)
+    assert "**1 of 2** - Stick S6 E2 is stuck." in second.text
+    mock_client.deal_with_several.assert_not_awaited()
+
+
+async def test_only_those_that_offer_it(mock_client, mick, several) -> None:
+    several[:] = [*_episodes(1, 2), *_episodes(3, actions=[A.GIVE_UP])]
+    first = await mick.write("attention")
+    assert first.buttons[:3] == ["Try another copy (2)", "Keep waiting (2)", "Give up (all)"]
+    await mick.press("Keep waiting (2)")
+    assert mock_client.deal_with_several.await_args.args[2] == ["job-e1", "job-e2"]
+
+
+async def test_a_refused_or_lost_answer_for_all(mock_client, mick, several) -> None:
+    refusal = GatewayError(code="INVALID_INPUT", detail="Still being carried out.", status_code=409)
+    mock_client.deal_with_several.side_effect = [refusal, None]
+    await mick.write("attention")
+    again = await mick.press("Keep waiting (all)")
+    assert again.text.startswith("Still being carried out.\n**1 of 2**")
+    away = await mick.press("Keep waiting (all)")
+    assert "does not answer" in away.text
+    assert "**1 of 2**" in (await mick.press("Next", on=away)).text
