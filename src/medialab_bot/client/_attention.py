@@ -1,6 +1,7 @@
 import httpx
 from medialab_contracts import (
     API_PREFIX,
+    AcceptFoundRequest,
     AttentionAction,
     AttentionResponse,
     AttentionResult,
@@ -55,10 +56,12 @@ class _AttentionMixin(_BaseClient):
         return data if isinstance(data, GatewayError) else self._parse(AttentionResult, data)
 
     async def accept_found(
-        self, media_type: MediaType, tmdb_id: int
+        self, media_type: MediaType, tmdb_id: int, search_id: str
     ) -> AttentionResult | GatewayError | None:
         data = await self._post_or_error(
-            f"{_search_path(media_type, tmdb_id)}/accept", expected_status=httpx.codes.ACCEPTED
+            f"{_search_path(media_type, tmdb_id)}/accept",
+            json=AcceptFoundRequest(search_id=search_id).model_dump(),
+            expected_status=httpx.codes.ACCEPTED,
         )
         return data if isinstance(data, GatewayError) else self._parse(AttentionResult, data)
 

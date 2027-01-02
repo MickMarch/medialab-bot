@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `attention`: what is stuck for the same reason is one message, with one button for all of it or one by one (MickMarch/medialab#286).
+- `attention`, for an admin: **Other options** searches again with lower quality or fewer sharers, and shows what was found before anything starts (MickMarch/medialab#286).
 
 ## [2.36.0] - 2027-01-01
 

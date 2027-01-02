@@ -267,7 +267,12 @@ async def test_two_copies_of_a_movie_have_no_codes(mock_client, mick, several) -
 
 
 def _search(**more) -> OptionsSearch:
-    asked = {"options": [SearchOption.LOWER_QUALITY], "total": 2, "text": "Found for 1 of 2"}
+    asked = {
+        "id": "s1",
+        "options": [SearchOption.LOWER_QUALITY],
+        "total": 2,
+        "text": "Found for 1 of 2",
+    }
     return OptionsSearch(media_type=MediaType.SHOW, tmdb_id=7, title="Stick", **{**asked, **more})
 
 
@@ -295,7 +300,7 @@ async def test_searching_with_other_options(mock_client, mick, several) -> None:
 
 
 async def test_what_was_found_comes_first(mock_client, mick, several) -> None:
-    found = [FoundCopy(season=6, episode=1, release_name="x")]
+    found = [FoundCopy(item_id="job-e1", season=6, episode=1, release_name="x")]
     searches = [_search(), _search(is_running=False, found=found, details="1 GB.")]
     mock_client.attention.side_effect = lambda: AttentionResponse(
         items=list(several), can_search=True, search=searches[0]
@@ -308,8 +313,10 @@ async def test_what_was_found_comes_first(mock_client, mick, several) -> None:
     searches.pop(0)
     over = await mick.write("attention")
     assert over.text == "Stick: Found for 1 of 2. 1 GB."
-    await mick.press("Get it")
-    mock_client.accept_found.assert_awaited_once_with(MediaType.SHOW, 7)
+    after = await mick.press("Get it")
+    # What is being fetched is not asked about again.
+    assert after.text.startswith("Started for 1.") and "11 downloads" in after.text
+    mock_client.accept_found.assert_awaited_once_with(MediaType.SHOW, 7, "s1")
     await mick.write("attention")
     await mick.press("End the search")
     mock_client.forget_search.assert_awaited_once_with(MediaType.SHOW, 7)

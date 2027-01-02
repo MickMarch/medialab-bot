@@ -137,7 +137,8 @@ class AttentionActions(Part):
             await reply.say("\n".join(filter(None, [before, NO_ANSWER_MESSAGE])))
             return
         if response.search is not None and not way.is_search_seen:
-            await self._found(reply, response.search, way=replace(way, is_search_seen=True))
+            seen = replace(way, is_search_seen=True)
+            await self._found(reply, response.search, way=seen, before=before)
             return
         items = response.items
         left = _together([item for item in items if item.id not in way.seen], way)
@@ -220,7 +221,7 @@ class AttentionActions(Part):
         done = replace(way.past(items), is_search_seen=True)
         await self._go_on_after(reply, call, way=way, done=done, more=_SEARCHES_TEXT)
 
-    async def _found(self, reply: Reply, search: OptionsSearch, *, way: _Way) -> None:
+    async def _found(self, reply: Reply, search: OptionsSearch, *, way: _Way, before: str) -> None:
         """Comes before the list: it is what somebody is waiting for."""
         buttons: list[discord.ui.Item] = []
         count = len(search.found)
@@ -232,12 +233,14 @@ class AttentionActions(Part):
         buttons.append(ActButton("End the search", forget, once=True))
         buttons.append(ActButton("Next", partial(self._next, way=way), once=True))
         text = f"{as_text(search.title)}: {search.text}. {search.details}".rstrip()
-        await reply.say(text, view=ActView(*buttons))
+        await reply.say("\n".join(filter(None, [before, text])), view=ActView(*buttons))
 
     async def _get_found(self, reply: Reply, *, search: OptionsSearch, way: _Way) -> None:
         """Only a button leads here."""
-        call = self._client.accept_found(search.media_type, search.tmdb_id)
-        await self._go_on_after(reply, call, way=way, done=way, more=_GOES_ON_TEXT)
+        call = self._client.accept_found(search.media_type, search.tmdb_id, search.id)
+        sent = {copy.item_id for copy in search.found if copy.item_id is not None}
+        done = replace(way, seen=way.seen | sent)
+        await self._go_on_after(reply, call, way=way, done=done, more=_GOES_ON_TEXT)
 
     async def _forget_found(self, reply: Reply, *, search: OptionsSearch, way: _Way) -> None:
         call = self._client.forget_search(search.media_type, search.tmdb_id)
