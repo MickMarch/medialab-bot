@@ -91,7 +91,7 @@ src/medialab_bot/
 ├── schemas/       tmdb, torrents, transfers, jobs, system, downloads, actions, watchlist, errors
 ├── actions/       part (the base: client, config, NO_ANSWER_MESSAGE), titles (search and card),
 │                  people, downloads (best, versions, submit), discover, watchlist, episodes,
-│                  jobs, attention (what needs somebody, one by one), library, status (downloads, storage, seeding, messages, website),
+│                  jobs, attention (what needs somebody, one by one or a whole group), library, status (downloads, storage, seeding, messages, website),
 │                  chat (clear the private chat);
 │                  `Actions` holds them all
 ├── cogs/          notifications (the loop that delivers waiting messages and refreshes the list)

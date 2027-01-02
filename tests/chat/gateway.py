@@ -66,6 +66,10 @@ DUNE_ITEM, BEAR_ITEM = "a" * 32, "b" * 32
 CHANGING = (
     "add_to_watchlist",
     "deal_with",
+    "deal_with_several",
+    "accept_found",
+    "forget_search",
+    "search_with_options",
     "delete_from_library",
     "dismiss_job",
     "done_with",

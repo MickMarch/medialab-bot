@@ -69,7 +69,7 @@ the command words do not matter; a title goes to TMDB as it is written.
 | Coming Up | `coming up`, `upcoming`, `keep adding the bear`, `add the bear from season 3`, `keep me posted about dune`, `check the bear now`, `stop adding the bear` (the older `follow dune`, `updates only for the bear`, `stop following the bear`, `add dune to auto download`, `pause the bear`, `resume` and `my watchlist` work too) |
 | Episodes | `episodes of the bear`, `what am I missing from the bear` |
 | Jobs | `what's downloading`, `is dune done`, `what failed`, `retry dune`, `dismiss dune`, `redo dune` |
-| Attention | `attention`, `what needs attention`: what needs you, one by one, with a button for everything that can be done |
+| Attention | `attention`, `what needs attention`: what needs you, one after the other, with a button for everything that can be done. Episodes of a show that are stuck for the same reason come together, with one answer for all. An admin can have it search again with lower quality or fewer sharers (**Other options**), and sees what was found before anything starts |
 | Library | `do I have dune`, `what movies do I have`, `delete dune`, `delete the bear season 1`, `done with dune` |
 | The rest | `how much space is left`, `stop seeding`, `messages on`, `clear chat`, `link`, `menu`, `help`, `cancel` |
 
@@ -132,6 +132,7 @@ Tidy names, Clean up, the other settings and approving people are in the web UI 
 | Shows | `GET /shows/{id}`, `GET /watchlist/show/{id}/episodes` |
 | Coming Up | `GET /watchlist`, `GET /watchlist/upcoming`, `GET /watchlist/movie/{id}/release`, `PUT` and `DELETE /watchlist/{movie\|show}/{id}`, `PUT /watchlist/{movie\|show}/{id}/follow`, `POST .../follow/pause`, `resume` and `check`, `POST /watchlist/movie/{id}/retry`, `DELETE /watchlist/show/{id}/episodes/{season}/{episode}/submission`, `POST /watchlist/show/{id}/seasons/{season}/decision` |
 | Jobs | `GET /jobs`, `POST /jobs/{id}/retry`, `dismiss` and `redo`, `GET /transfers`, `POST /transfers/stop-seeding` |
+| Attention | `GET /attention`, `POST /attention/{id}/{action}`, `POST /titles/{movie\|show}/{id}/attention/{action}`, `POST` and `DELETE /titles/{movie\|show}/{id}/search`, `POST /titles/{movie\|show}/{id}/search/accept`, `POST /library/{item}/done-with` |
 | Library | `GET /library`, `GET /library/{item}/files`, `POST /library/deletion-plan`, `POST /library/delete`, `GET /storage` |
 | Messages and people | `PUT` and `DELETE /notices/recipients/{id}`, `PUT /bot/people/{id}` |
 | Website | `GET /settings`, `PUT /settings/medialab-orchestrator/web_address` |
